@@ -35,6 +35,7 @@ def _mse(x):
 def controllers(runs: pd.DataFrame) -> pd.DataFrame:
     base = runs[runs.controller == "asap"].set_index(["scenario", "rep"])
     oracle = runs[runs.controller == "oracle"].set_index(["scenario", "rep"])
+    point = runs[runs.controller == "mpc"].set_index(["scenario", "rep"])
     rows = []
     for (s, c), g in runs.groupby(["scenario", "controller"], sort=False):
         g = g.set_index(["scenario", "rep"])
@@ -43,6 +44,9 @@ def controllers(runs: pd.DataFrame) -> pd.DataFrame:
         d_cost = 100 * (g.cost_unit / b.cost_unit - 1)
         d_en = 100 * (g.energy_unit / b.energy_unit - 1)
         d_work = 100 * (g.work / b.work - 1)       # training work done inside the window (the rest carries over)
+        d_useful = 100 * (g.useful / b.useful - 1)
+        d_point = 100 * (g.intensity - point.loc[g.index].intensity) / b.intensity
+        cost_point = 100 * (g.cost_unit - point.loc[g.index].cost_unit) / b.cost_unit
         captured = 100 * (b.intensity - g.intensity) / (b.intensity - o.intensity)
         rows.append({
             "scenario": s, "controller": c, "reps": len(g),
@@ -52,6 +56,9 @@ def controllers(runs: pd.DataFrame) -> pd.DataFrame:
             "cost_change_p10": d_cost.quantile(0.1), "cost_change_p90": d_cost.quantile(0.9),
             "energy_change": d_en.mean(), "energy_change_se": _mse(d_en),
             "work_change": d_work.mean(), "work_change_min": d_work.min(),
+            "useful_change": d_useful.mean(), "late_months": int((g.late_share > 0).sum()),
+            "vs_point": d_point.mean(), "vs_point_se": _mse(d_point),
+            "cost_vs_point": cost_point.mean(), "cost_vs_point_se": _mse(cost_point),
             "oracle_share": captured.median(),
             "intensity": g.intensity.mean(), "cost_unit": g.cost_unit.mean(), "energy_unit": g.energy_unit.mean(),
             "carbon_t": g.carbon_t.mean(), "cost": g.cost.mean(), "energy_mwh": g.energy_mwh.mean(),

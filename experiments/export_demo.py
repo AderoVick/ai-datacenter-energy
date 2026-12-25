@@ -44,9 +44,9 @@ def _one(args):
     run = simulate(w, ctrl)
     sl = run.window()
     m = metrics(run, w.scen.alpha)
-    return args, {"gpus": [np.round(run.gpus[sl, k]).astype(int).tolist() for k in range(len(LEVELS))],
-                  "kw": np.round(run.energy[sl]).astype(int).tolist(),
-                  "kpi": {k: round(float(m[k]), 5) for k in KPI}}
+    return args, {"gpus": [np.round(run.gpus[sl, k], 3).tolist() for k in range(len(LEVELS))],
+                  "kw": np.round(run.energy[sl], 3).tolist(),
+                  "kpi": {k: round(float(m[k]), 9) for k in KPI}}
 
 
 def main():
@@ -57,6 +57,9 @@ def main():
     with ProcessPoolExecutor(args.workers) as ex:
         runs = dict(ex.map(_one, jobs))
     ver = pd.read_csv(RESULTS / "raw_verify.csv.gz")
+    study = pd.read_csv(RESULTS / "raw_runs.csv.gz").set_index(["scenario", "rep", "controller"], verify_integrity=True)
+    for key, entry in runs.items():
+        entry["study_intensity"] = float(study.at[key, "intensity"])
     worlds = []
     for s, r in WORLDS:
         w = make_world(SCENARIOS[s], r)
@@ -64,11 +67,11 @@ def main():
         v = ver[(ver.scenario == s) & (ver.rep == r)]
         worlds.append({
             "scenario": s, "rep": r, "alpha": w.scen.alpha,
-            "carbon": np.round(1000 * w.carbon[hrs]).astype(int).tolist(),       # kg/MWh
+            "carbon": np.round(1000 * w.carbon[hrs], 3).tolist(),       # kg/MWh
             "price": np.round(w.price[hrs], 1).tolist(),
             "temp": np.round(w.temp[hrs], 1).tolist(),
             "pue": np.round(1 + overhead(w.temp[hrs]), 3).tolist(),
-            "infer": np.round(w.infer[hrs]).astype(int).tolist(),
+            "infer": np.round(w.infer[hrs], 3).tolist(),
             "runs": {c: runs[(s, r, c)] for c in CONTROLLER_ORDER},
             "verify": None if v.empty else {
                 "truth": round(float(v.truth.iloc[0]), 5),

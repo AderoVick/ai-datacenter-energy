@@ -28,9 +28,9 @@ DOCS = ROOT / "docs"
 SITE = ROOT / "site"
 BASE_URL = "https://aderovick.github.io/ai-datacenter-energy/"
 REPO_URL = "https://github.com/AderoVick/ai-datacenter-energy"
-PAPER_TITLE = ("Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, "
-               "and how to verify the savings")
-DATE_ISO, DATE_TEXT = "2026-12-25", "December 2026"
+DOI = "10.5281/zenodo.25634124"
+PAPER_TITLE = "Same work, less carbon? Scheduling AI training under uncertainty and verifying emissions savings"
+DATE_ISO, DATE_TEXT = "2026-12-25", "25 December 2026"
 sys.path.insert(0, str(ROOT / "src"))
 
 from dcflex.study import CONTROLLER_ORDER, DESIGN_LABELS  # noqa: E402
@@ -45,7 +45,7 @@ SHORT = {
     "threshold": "Carbon threshold rule",
     "mpc": "Model predictive control, point forecasts",
     "smpc": "Proposed: stochastic model predictive control",
-    "oracle": "Perfect foresight (a bound, not a controller)",
+    "oracle": "Perfect-forecast benchmark",
 }
 SCEN_SHORT = {"base": "Base", "coal": "Coal margin", "busy": "Busy cluster", "tight": "Tight deadlines"}
 
@@ -117,6 +117,9 @@ def render_paper() -> tuple[str, str]:
     out = restore_math(out, store)
     abstract = re.search(r"<h2[^>]*>Abstract</h2>\s*<p>(.*?)</p>", out, flags=re.S)
     desc = re.sub(r"<[^>]+>|\\\(|\\\)", "", abstract.group(1)) if abstract else ""
+    # Put figure captions on the same page as the corresponding graph.
+    out = re.sub(r'<p>(<img [^>]*>)</p>\s*<p><em>(Figure [^<]*)</em></p>',
+                 r'<figure class="paper-figure">\1<figcaption>\2</figcaption></figure>', out)
     return out, desc
 
 
@@ -156,8 +159,8 @@ def main_table(sc: pd.DataFrame) -> str:
             '<p class="sans" style="color:var(--ink-2);font-size:.84rem">Mean change against the status quo on the same '
             "simulated month (same jobs, weather and grid), per accelerator-hour of useful work (training plus inference), "
             "over 28 days. Status quo jobs late in the base scenario: "
-            f"{num(q.loc[('base', 'asap')].late_share, 2)}%. Monte Carlo standard errors are in the paper (all below "
-            f"{num(sc[sc.controller != 'asap'].carbon_change_se.max(), 1)} points).</p>")
+            f"{num(q.loc[('base', 'asap')].late_share, 2)}%. Monte Carlo standard errors are in the paper (largest emissions SE "
+            f"{num(sc[sc.controller != 'asap'].carbon_change_se.max(), 3)} points).</p>")
 
 
 def verify_table(sd: pd.DataFrame) -> str:
@@ -185,7 +188,7 @@ def verify_table(sd: pd.DataFrame) -> str:
 def site_values() -> dict:
     sc, sd, key, cp, demo = load()
     reps = key["reps"]
-    v = {"base_url": BASE_URL, "repo_url": REPO_URL, "paper_title": PAPER_TITLE, "date_iso": DATE_ISO,
+    v = {"doi": DOI, "base_url": BASE_URL, "repo_url": REPO_URL, "paper_title": PAPER_TITLE, "date_iso": DATE_ISO,
          "date_slash": DATE_ISO.replace("-", "/"), "date_text": DATE_TEXT,
          "table_main": main_table(sc), "table_verify": verify_table(sd),
          "replicates_total": f"{sum(reps.values()):,}", "simulations": f"{key['simulations']:,}",
@@ -204,6 +207,12 @@ def site_values() -> dict:
     for _, r in sc.iterrows():
         for suffix in ([""] if r.scenario == "base" else []) + [f"_{r.scenario}"]:
             c = r.controller
+            v[f"uc_{c}{suffix}"] = pctc(r.useful_change, 2)
+            v[f"wd_{c}{suffix}"] = pctc(r.work_change, 2)
+            v[f"diff_{c}{suffix}"] = signed(r.vs_point, 3)
+            v[f"diffse_{c}{suffix}"] = num(r.vs_point_se, 3)
+            v[f"pricegap_{c}{suffix}"] = signed(r.cost_vs_point, 3)
+            v[f"late_n_{c}{suffix}"] = int(r.late_months)
             v[f"cc_{c}{suffix}"] = pctc(r.carbon_change)
             v[f"ccabs_{c}{suffix}"] = f"{num(abs(r.carbon_change), 1)}%"
             v[f"ccse_{c}{suffix}"] = num(r.carbon_change_se, 2)
@@ -225,7 +234,6 @@ def site_values() -> dict:
             v[f"eu_{c}{suffix}"] = num(r.energy_unit, 3)
             v[f"pue_{c}{suffix}"] = num(r.pue, 3)
             v[f"secs_{c}{suffix}"] = num(r.seconds, 0)
-            v[f"curt_{c}{suffix}"] = big(r.curtail)
             v[f"grid_{r.scenario}"] = num(1000 * r.grid_carbon, 0)
             v[f"price_{r.scenario}"] = num(r.grid_price, 0)
     # verification designs: vb_pod_split (base), vb_pod_split_busy ...
@@ -244,38 +252,38 @@ def site_values() -> dict:
             v[f"vtruth{suffix}"] = pctc(r.truth)
     # internal carbon price (coal grid)
     if cp is not None:
-        g = cp.groupby("carbon_price")[["carbon_change", "cost_change", "energy_change"]].mean()
+        g = cp.groupby("carbon_price")[["carbon_change", "cost_change"]].mean()
         v["cp_reps"] = int(cp.rep.nunique())
-        v["cp_late"] = f"{num(cp.late_share.max(), 2)}%"
         for p, r in g.iterrows():
             v[f"cp_cc_{int(p)}"] = pctc(r.carbon_change)
             v[f"cp_kc_{int(p)}"] = pctc(r.cost_change)
-            v[f"cp_ec_{int(p)}"] = pctc(r.energy_change)
-            v[f"cp_ccabs_{int(p)}"] = f"{num(abs(r.carbon_change), 1)}%"
-            v[f"cp_kcabs_{int(p)}"] = f"{num(abs(r.cost_change), 1)}%"
+        # Pair the *same* coal-margin months, keeping immediate dispatch as
+        # the common denominator for both changes. Reject duplicate rows.
+        for col, short in (("carbon_change", "cc"), ("cost_change", "kc")):
+            wide = cp.pivot(index="rep", columns="carbon_price", values=col)
+            if wide.isna().any().any():
+                raise ValueError("Incomplete paired price results")
+            for start, end in ((0, 100), (100, 400)):
+                change = wide[end] - wide[start]
+                v[f"cp_delta_{short}_{end}"] = signed(change.mean(), 2)
+                v[f"cp_se_{short}_{end}"] = num(change.sem(), 2)
+        v["cp_loss_400"] = num(g.loc[400, "cost_change"] - g.loc[100, "cost_change"], 2)
     else:
         v["cp_reps"] = 0
     # the week in Figure 1
     w = next(x for x in demo["worlds"] if x["scenario"] == "base" and x["rep"] == 0)
     week = np.array(w["carbon"][24 * 7:24 * 14])
     v["week_cmin"], v["week_cmax"] = big(week.min()), big(week.max())
-    for c in ("asap", "smpc"):     # the facility in Figure 1, over its 28 days
-        v[f"week_int_{c}"] = num(1000 * w["runs"][c]["kpi"]["intensity"], 0)
     # headline tiles
     v["tile_1"] = v["cc_smpc"]
-    late = sc[(sc.scenario == "base") & (sc.controller == "smpc")].late_share.iloc[0]
-    v["late_smpc_text"] = "no training job late" if late == 0 else f"{v['late_smpc']} of training jobs late"
-    v["tile_1_text"] = ("emissions per accelerator-hour of work under the proposed controller, base scenario, with "
-                        + v["late_smpc_text"] + ("" if late == 0 else f" (status quo: {v['late_asap']})"))
+    v["tile_1_text"] = "change in emissions per unit of useful work"
     v["tile_2"] = v["kc_smpc"]
-    v["tile_2_text"] = "electricity cost per accelerator-hour of work, same facility, same jobs, same month"
-    v["tile_3"] = f"{v['vrmse_pod_split']} vs {v['vrmse_baseline']}"
-    v["tile_3_text"] = ("points of error in the measured saving: a randomised pod split, against the regression "
-                        "energy baseline that savings are usually verified with")
-    v["og_description"] = (f"Timing deferrable AI training jobs and capping accelerator power with stochastic MPC cut "
-                           f"emissions per unit of work by {v['ccabs_smpc']} and electricity cost by {v['kcabs_smpc']} "
-                           f"in a simulated 1,000-accelerator facility, with no lost work; a randomised pod split "
-                           f"measures the saving to within {v['vrmse_pod_split']} points.")
+    v["tile_2_text"] = "change in electricity cost per unit of useful work"
+    v["tile_3"] = v["wd_smpc"]
+    v["tile_3_text"] = "change in training work completed during the 28 days"
+    v["og_description"] = (f"In {v['reps_base']} simulated months on the base grid, stochastic scheduling reduced "
+                           f"emissions per unit of work by {v['ccabs_smpc']} and electricity cost per unit by "
+                           f"{v['kcabs_smpc']}. Explore the trade-offs and test six ways to measure the saving.")
     return v
 
 
@@ -301,16 +309,21 @@ def model_json(sc: pd.DataFrame, sd: pd.DataFrame, key: dict) -> dict:
 
 def main() -> None:
     values = site_values()
+    if "--draft" not in sys.argv:
+        doc = (ROOT / "paper/paper.md").read_text(encoding="utf-8")
+        if re.search(r"\[\[CHECK|\{\{\w+\}\}", doc):
+            raise ValueError("Resolve paper placeholders first.")
     for frag in sorted((SITE / "fragments").glob("*.html")):
         values[frag.stem + "_html"] = fill(frag.read_text(encoding="utf-8"), values)
 
-    if DOCS.exists():
-        shutil.rmtree(DOCS)
-    (DOCS / "assets").mkdir(parents=True)
-    shutil.copytree(ROOT / "figures", DOCS / "figures")
+    (DOCS / "assets").mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ROOT / "figures", DOCS / "figures", dirs_exist_ok=True)
     for f in (SITE / "assets").iterdir():
         shutil.copy(f, DOCS / "assets" / f.name)
     shutil.copy(RESULTS / "demo.json", DOCS / "assets" / "demo.json")
+    shutil.copy(ROOT / "CITATION.bib", DOCS / "citation.bib")
+    for name in ("summary_controllers.csv", "summary_designs.csv"):
+        shutil.copy(RESULTS / name, DOCS / "assets" / name)
     sc, sd, key, _, _ = load()
     (DOCS / "assets" / "model.json").write_text(json.dumps(model_json(sc, sd, key), separators=(",", ":"),
                                                            allow_nan=False), encoding="utf-8")
@@ -326,6 +339,14 @@ def main() -> None:
     for name in ("index", "brief"):
         page = fill((SITE / f"{name}.template.html").read_text(encoding="utf-8"), values)
         checked(page, f"site/{name}")
+        if name == "index":
+            # Support opening docs/index.html directly, including offline via file://.
+            tags = []
+            for element, source in (("dcflex-replay", "demo.json"), ("dcflex-study", "model.json")):
+                data = (DOCS / "assets" / source).read_text(encoding="utf-8").replace("<", r"\u003c")
+                tags.append(f'<script type="application/json" id="{element}">{data}</script>')
+            page = page.replace('<script src="assets/demo.js">', "\n".join(tags) + '\n<script src="assets/demo.js">')
+
         (DOCS / f"{name}.html").write_text(page, encoding="utf-8", newline="\n")
 
     paper_html, desc = render_paper()
@@ -338,6 +359,16 @@ def main() -> None:
     (DOCS / "paper.html").write_text(paper, encoding="utf-8", newline="\n")
     print("site written to", DOCS)
 
+    from zipfile import ZIP_DEFLATED, ZipFile
+    with ZipFile(DOCS / "source.zip", "w", compression=ZIP_DEFLATED, compresslevel=6) as z:
+        for folder in ("paper", "experiments", "results", "site", "figures", "src", "tests"):
+            for asset in sorted((ROOT/folder).rglob("*")):
+                if (asset.is_file() and not set(asset.parts).intersection({"__pycache__", ".pytest_cache"})
+                    and asset.suffix in {".py", ".txt", ".html", ".js", ".css", ".png", ".md", ".json", ".gz", ".csv"}
+                    and ".partial." not in asset.name):
+                    z.write(asset, "ai-datacenter-energy/" + asset.relative_to(ROOT).as_posix())
+        for name in ("pyproject.toml", "LICENSE", "README.md", "CITATION.cff", "project.json", "CITATION.bib"):
+            z.write(ROOT/name, "ai-datacenter-energy/" + name)
     if "--no-pdf" not in sys.argv:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from build_pdf import print_pdf
@@ -345,7 +376,7 @@ def main() -> None:
         try:
             print("PDF written to", print_pdf(DOCS / "paper.html", DOCS / "paper.pdf"))
         except Exception as err:
-            print(f"warning: PDF not built ({err}); docs/paper.pdf is missing", file=sys.stderr)
+            raise RuntimeError("The PDF could not be produced") from err
 
 
 if __name__ == "__main__":

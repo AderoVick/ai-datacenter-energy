@@ -3,8 +3,7 @@
     python experiments/build_pdf.py
 
 build_site.py calls this after it writes docs/, so normally you do not run it
-by hand.  It needs Microsoft Edge or Google Chrome, and network access for
-MathJax, which typesets the equations before the page is printed.  Set the
+by hand.  It needs Microsoft Edge or Google Chrome, and the bundled MathJax asset.  Set the
 BROWSER environment variable to use a browser installed somewhere else.
 """
 
@@ -15,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,10 +23,9 @@ DOCS = ROOT / "docs"
 # Written into the PDF's document properties, which indexers such as Google
 # Scholar read alongside the first page.
 METADATA = {
-    "/Title": "Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, "
-              "and how to verify the savings",
+    "/Title": "Same work, less carbon? Scheduling AI training under uncertainty and verifying emissions savings",
     "/Author": "Victor Odhiambo Adero",
-    "/Subject": "Working paper, December 2026",
+    "/Subject": "Working paper, 25 December 2026 · DOI 10.5281/zenodo.25634124",
     "/Keywords": "data centres; AI compute; carbon-aware computing; marginal emissions; model predictive control; "
                  "stochastic programming; power capping; demand flexibility; measurement and verification; "
                  "switchback experiments; causal inference; Monte Carlo",
@@ -45,7 +44,7 @@ NAMES = ["msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-brow
 def find_browser() -> str | None:
     if os.environ.get("BROWSER") and Path(os.environ["BROWSER"]).exists():
         return os.environ["BROWSER"]
-    for path in CANDIDATES:
+    for path in sorted(CANDIDATES, key=lambda p: "Chrome" not in p):
         if Path(path).exists():
             return path
     for name in NAMES:
@@ -59,29 +58,64 @@ def print_pdf(html_path: Path = DOCS / "paper.html", pdf_path: Path = DOCS / "pa
     browser = find_browser()
     if browser is None:
         raise RuntimeError("no Edge or Chrome found; set BROWSER to a Chromium-based browser")
-    pdf_path.unlink(missing_ok=True)
-    with tempfile.TemporaryDirectory() as profile:
-        subprocess.run(
+    # Keep the previous edition intact until a complete new PDF is ready.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        target = Path(profile) / "draft.pdf"
+        proc = subprocess.Popen(
             [
                 browser,
                 "--headless=new",
                 "--disable-gpu",
+                "--disable-background-networking",
+                "--disable-extensions",
+                "--no-default-browser-check",
                 "--no-first-run",
                 f"--user-data-dir={profile}",
                 "--no-pdf-header-footer",
                 "--run-all-compositor-stages-before-draw",
                 "--virtual-time-budget=30000",  # time for MathJax to typeset
-                f"--print-to-pdf={pdf_path}",
+                f"--print-to-pdf={target}",
                 html_path.resolve().as_uri(),
             ],
-            check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=300,
         )
-    if not pdf_path.exists() or pdf_path.stat().st_size < 50_000:
-        raise RuntimeError(f"the browser did not write a usable PDF to {pdf_path}")
-    set_metadata(pdf_path)
+        # Some Windows Chromium builds keep the temporary profile open after
+        # printing. Check the end marker and a stable length before exiting.
+        deadline = time.monotonic() + 180
+        size = 0
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    with target.open("rb") as fh:
+                        length = fh.seek(0, os.SEEK_END)
+                        if length == size and length > 50_000:
+                            fh.seek(-128, os.SEEK_END)
+                            if fh.read().rstrip().endswith(b"%%EOF"):
+                                break
+                        size = length
+                except (FileNotFoundError, PermissionError):
+                    pass
+                if proc.poll() not in (None, 0):
+                    raise RuntimeError(f"Browser exited with code {proc.returncode}")
+                time.sleep(.5)
+            else:
+                raise RuntimeError("The browser did not finish writing the PDF in three minutes")
+        finally:
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                # This handle belongs only to the isolated headless exporter.
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    # On Windows shutdown can lag after the finished file is closed.
+                    print("The PDF is complete. Chromium is still exiting.", file=sys.stderr)
+        set_metadata(target)
+        staged = pdf_path.with_suffix(".pdf.tmp")
+        shutil.copyfile(target, staged)
+        staged.replace(pdf_path)
     return pdf_path
 
 

@@ -1,10 +1,18 @@
 {
-  "title": "Same Work, Less Carbon",
-  "summary": "Carbon- and cost-aware control of AI training jobs and accelerator power caps by stochastic model predictive control, and a comparison of six designs for verifying the savings (regression baselines, switchbacks, a randomised pod split), on a simulated 1,000-accelerator facility with a known counterfactual, with an in-browser replay demo.",
+  "title": "Same work, less carbon? Scheduling AI training under uncertainty and verifying emissions savings",
+  "summary": "Compare six scheduling policies and six ways to verify emissions savings in a simulated cluster of 1,000 accelerators. Replay a week and compare emissions, electricity cost and work completed.",
   "category": "Research",
   "websiteUrl": "https://aderovick.github.io/ai-datacenter-energy/",
-  "appUrl": "",
+  "appUrl": "https://aderovick.github.io/ai-datacenter-energy/#demo",
   "status": "Working paper",
   "featured": true,
-  "topics": ["Data Centres", "Carbon-Aware Computing", "Model Predictive Control", "Stochastic Programming", "Causal Inference", "Python"]
+  "topics": [
+    "Data Centres",
+    "Carbon-Aware Computing",
+    "Model Predictive Control",
+    "Stochastic Programming",
+    "Causal Inference",
+    "Python"
+  ],
+  "doi": "10.5281/zenodo.25634124"
 }

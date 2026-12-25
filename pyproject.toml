@@ -25,6 +25,7 @@ site = ["markdown>=3.5", "pypdf>=4"]
 [project.urls]
 Homepage = "https://aderovick.github.io/ai-datacenter-energy/"
 Source = "https://github.com/AderoVick/ai-datacenter-energy"
+Paper = "https://doi.org/10.5281/zenodo.25634124"
 
 [tool.setuptools.packages.find]
 where = ["src"]

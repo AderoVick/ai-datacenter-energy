@@ -22,7 +22,7 @@ LABELS = {
     "threshold": "Carbon threshold rule",
     "mpc": "Model predictive control, point forecasts",
     "smpc": "Proposed: stochastic model predictive control",
-    "oracle": "Perfect foresight (bound)",
+    "oracle": "Perfect-forecast benchmark",
 }
 DESIGN_LABELS = {
     "before_after": "Before-after (14 + 14 days)",

@@ -1,201 +1,264 @@
 ---
-title: "Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings"
+title: "{{paper_title}}"
 author: "Victor Odhiambo Adero"
 date: "{{date_text}}"
+doi: "{{doi}}"
 ---
 
-# Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings
+# {{paper_title}}
 
-**Victor Odhiambo Adero** · independent statistician · working paper, {{date_text}}
-
-Website, live demo and code: <{{base_url}}> · <{{repo_url}}>
+**Victor Odhiambo Adero** · Independent statistician  
+Working paper · {{date_text}} · Simulation study  
+[doi.org/{{doi}}](https://doi.org/{{doi}}) · [Interactive study]({{base_url}}#demo) · [Code and data]({{repo_url}})
 
 ## Abstract
 
-AI training jobs can often wait a few hours, and accelerators run under a power cap do most of their work for less energy; the grid's marginal emissions and price swing from hour to hour. This paper asks how much an AI compute facility can cut the emissions and electricity cost of a fixed amount of work by choosing, every hour, which jobs to run and at what power, and how an operator could verify such a saving from its own operation. I simulate a 1,000-accelerator facility with deadline-bound training jobs, inference that is never deferred, weather-dependent cooling and a hard grid connection limit, on a gas-margin and a coal-margin grid with forecast errors that grow with lead time. The proposed controller solves, every hour, a two-stage stochastic linear program over the next 96 hours, whose twelve scenarios resample the facility's own recent forecast errors and job arrivals and share the decision for the coming hour. Across {{replicates_total}} simulated 28-day months, each run under six controllers on identical jobs, weather and grid, it cut emissions per accelerator-hour of useful work by {{ccabs_smpc}} and electricity cost by {{kcabs_smpc}} in the base scenario, {{oshare_smpc}} of the perfect-foresight saving, and no job finished late in any of the {{replicates_total}} months. A deterministic controller on point forecasts did as well in the base scenario and slightly better with tight deadlines, but in a busy cluster it saved less ({{ccabs_mpc_busy}} against {{ccabs_smpc_busy}}) and left {{late_mpc_busy}} of jobs late. I then compare six designs for measuring the saving from a single run. A regression energy baseline of the kind used to verify efficiency projects was off by {{vb_baseline}} percentage points on average, and day-by-day switchbacks by {{vb_switch_1d}}; a randomised split of the cluster into two pods was off by {{vb_pod_split}}, and its 90% intervals contained the true saving in {{vcov_pod_split}} of facilities ({{vcov_pod_split_busy}} in the busy cluster). Carbon-aware control of AI training is worth doing and can be verified, but not with the tools built for buildings.
+A training cluster can reduce its reported emissions by delaying jobs past the measurement window. How much does it save per unit of work actually performed, and can an operator measure the saving from a single deployment? I compare six scheduling policies across {{replicates_total}} simulated 28-day months of a 1,000-accelerator facility. A stochastic model predictive controller chooses hourly training allocations and power caps using twelve scenarios for the next 96 hours. Across {{reps_base}} base months it reduced emissions per unit of useful work by {{ccabs_smpc}} and electricity cost per unit by {{kcabs_smpc}} relative to immediate dispatch. Training work performed within the window changed by {{wd_smpc}}. At 84% load, the point-forecast planner missed {{late_mpc_busy}} of deadlines on average. The stochastic planner missed none in those runs. With tighter deadlines, the point-forecast planner achieved lower emissions per unit. To test verification, I compare six designs against paired full-cluster replays. Random allocation of jobs to two simultaneous half-clusters gave the lowest root mean squared error, {{vrmse_pod_split}} percentage points at base load and {{vrmse_pod_split_busy}} at high load. Its nominal 90% intervals covered {{vcov_pod_split}} and {{vcov_pod_split_busy}} of reference effects. The results identify where a controlled pilot would be informative. Actual savings require measurements on the target hardware and grid.
 
-**Keywords:** data centres; AI compute; carbon-aware computing; demand flexibility; power capping; model predictive control; stochastic programming; marginal emissions; measurement and verification; switchback experiments; interference.
+**Keywords** · AI infrastructure, carbon-aware computing, demand flexibility, power capping, model predictive control, measurement and verification, switchback experiments
 
 ## 1. Introduction
 
-Training large machine-learning models is now a material source of electricity demand and emissions (Strubell, Ganesh and McCallum 2019; Patterson et al. 2021), and much of that training is flexible in a way that most electricity demand is not. A job submitted on Tuesday afternoon with a deadline on Thursday morning can run tonight, when the wind blows, or tomorrow at noon, when solar output is high, without anyone noticing; and an accelerator run under a power cap completes most of its work for a disproportionately smaller share of its power (You, Chung and Chowdhury 2023). Meanwhile the carbon intensity of the marginal megawatt-hour on most grids swings by a factor of several within a day (Hawkes 2010; Siler-Evans, Azevedo and Morgan 2012). The combination invites a controller that decides, hour by hour, when each job runs and how hard the accelerators work.
+Suppose a training job arrives on Tuesday afternoon and must finish by Thursday morning. Its operator could start it immediately, run it more slowly under a power cap or wait for a cleaner hour. Waiting looks attractive if the grid forecast is right and the queue stays short. A burst of new submissions can consume that spare capacity. An operator making this choice repeatedly has to value both electricity and the option to do other work later.
 
-Carbon-aware scheduling of this kind has been studied for cloud workloads (Liu et al. 2011; Wiesner et al. 2021; Radovanović et al. 2023; Sukprasert et al. 2024), and measurement of the carbon intensity of AI is now routine (Dodge et al. 2022). Two questions remain open for a facility dedicated to AI. The first is control under uncertainty: the grid's emissions, the weather that drives cooling, and the stream of new jobs are all forecasts, and a controller that trusts a point forecast may defer work into hours that turn out dirty or into a deadline it cannot meet. The second is verification. A facility runs one controller at a time; what the old controller would have emitted in the same month is never observed. Claims of savings will be made to buyers of clean electricity, lenders and regulators, and the tools for checking them were built for buildings, where an intervention changes how much energy is used, not when.
+The next problem arises when the operator evaluates the change. A lower electricity bill can reflect cheaper hours, fewer completed jobs or more efficient hardware use. A meter records the schedule the operator chose. It cannot show what the same queue would have cost under a different policy. A regression that uses the new hourly schedule as an input can even adjust away the timing change that produced a saving.
 
-This paper contributes on both fronts, in a simulation in which the truth is known.
+I study these questions together. First I compare immediate dispatch, a fixed power cap, a carbon threshold and three rolling planning policies, holding job submissions, weather and grid conditions fixed within a simulated month. Then I compare estimates an operator could construct from one deployment with the reference effect obtained by replaying that month under both policies. The simulation makes both outcomes observable, a useful feature when assessing measurement designs (Rubin 1974).
 
-1. **A stochastic model predictive controller for job timing and power caps.** Every hour it solves a two-stage stochastic linear program over the next 96 hours. Its scenarios are built from the facility's own data: past forecast-error paths, added to the current forecast, and past days' job submissions, aligned by hour of day. The scenarios must agree on the decision for the coming hour, which is the one implemented (Birge and Louveaux 2011; Rawlings, Mayne and Diehl 2017). The problem has a few thousand variables and solves in a fraction of a second.
-2. **A testbed with a known counterfactual.** A simulated 1,000-accelerator facility on two simulated grids, with forecast errors that grow with lead time and an hour-to-hour surprise no forecast can see. Every simulated month is run under every controller on the same jobs, weather and grid.
-3. **A comparison of verification designs.** Before–after, a regression energy baseline in the style of ASHRAE Guideline 14, three switchback designs (Bojinov, Simchi-Levi and Zhao 2023), and a randomised pod split, each scored on its bias and the coverage of its interval against the true saving.
-
-The facility, grids and jobs are simulated; no real operator's or grid's data is used. Section 2 reviews related work, Section 3 describes the simulation, Section 4 the controllers, Section 5 the verification designs and Section 6 the study. Section 7 gives the results, Section 8 discusses limitations and Section 9 makes recommendations.
+The comparisons separate three outcomes that matter to an operator. Emissions and cost per unit describe efficiency. Work completed by day 28 describes throughput. Deadline misses describe service quality. An improvement in one of these measures does not establish an improvement in the other two.
 
 ## 2. Related work
 
-**The energy and carbon of AI.** Strubell, Ganesh and McCallum (2019) estimated the energy and emissions of training natural-language models; Patterson et al. (2021) showed that the choice of data centre, hardware and timing changes the emissions of the same training run by large factors; Dodge et al. (2022) measured the carbon intensity of AI workloads in cloud instances with time-varying grid data and evaluated pausing and shifting jobs. You, Chung and Chowdhury (2023) showed that GPU power limits trade a small loss of training speed for a large cut in energy. This paper takes the power–throughput trade-off as a model input, $w = u^{\alpha}$ for a cap $u$, and asks how to exploit it jointly with timing.
+**Energy use and power limits.** Strubell, Ganesh and McCallum (2019) and Patterson et al. (2021) document the energy and emissions implications of training large models. Dodge et al. (2022) connect cloud workloads to time-varying electricity data. You, Chung and Chowdhury (2023) study the trade-off between training time and energy under different power limits and batch sizes. Here the power–throughput curve is an explicit modelling assumption. A site considering a pilot would have to measure that curve for its own jobs.
 
-**Carbon-aware and cost-aware scheduling.** Liu et al. (2011) moved load between data centres to follow renewable supply; Wiesner et al. (2021) quantified how much temporal shifting of delay-tolerant jobs can cut emissions; Radovanović et al. (2023) described a production system that shapes a fleet's flexible load day-ahead with virtual capacity curves; Sukprasert et al. (2024) analysed the limits of temporal and spatial shifting and found that much of the benefit comes from simple policies. Most of this work schedules on point forecasts or perfect knowledge. Here the uncertainty in the grid, the weather and the job stream is modelled explicitly, and the value of doing so is measured against a point-forecast controller and against perfect foresight.
+**Scheduling and grid emissions.** Liu et al. (2011) consider geographical allocation, while Wiesner et al. (2021) examine shifting work over time. Radovanović et al. (2023) describe how a production system shapes flexible demand using day-ahead capacity limits. Sukprasert et al. (2024) show why savings depend on constraints and the opportunities available for shifting. This experiment keeps the facility in one place. It uses marginal emissions to value changes in load, following the distinction between marginal and average emissions discussed by Hawkes (2010) and Siler-Evans, Azevedo and Morgan (2012).
 
-**Stochastic model predictive control.** Re-solving an optimisation over a receding horizon and applying the first decision is the core of model predictive control (Rawlings, Mayne and Diehl 2017). When forecasts are uncertain, a two-stage stochastic program shares the first-stage decision across scenarios and lets later decisions adapt (Birge and Louveaux 2011). The scenarios here are resampled from the controller's own forecast-error history, a nonparametric choice that needs no model of the error distribution.
+**Planning under uncertainty.** Model predictive control implements the first decision of a plan and recomputes it at the next decision time (Rawlings, Mayne and Diehl 2017). In two-stage stochastic programming, possible futures share their first decision but permit different later decisions (Birge and Louveaux 2011). The proposed policy combines these ideas with forecast errors and job arrivals sampled from the simulated facility's history.
 
-**Measurement and verification.** Energy-savings verification in buildings compares measured energy with a baseline model, typically a regression on weather and activity fitted before the intervention (ASHRAE Guideline 14-2014). Experimental alternatives come from causal inference: the potential-outcomes framework (Rubin 1974), switchback designs that alternate treatments over time and must contend with carryover (Bojinov, Simchi-Levi and Zhao 2023), and the theory of interference between units (Hudgens and Halloran 2008). Block bootstrap methods give intervals for dependent data (Künsch 1989). The contribution here is a head-to-head comparison of these designs for a controller whose effect is to move load in time, with the truth known.
+**Evaluating a change in policy.** Energy baselines are common in measurement and verification (ASHRAE 2014). A scheduling intervention also changes when the meter sees load. Switchbacks assign policies over time, so unfinished jobs can transmit an earlier treatment into a later block (Bojinov, Simchi-Levi and Zhao 2023). A simultaneous experiment avoids that time comparison but may introduce interference through shared resources (Hudgens and Halloran 2008). I measure the resulting errors directly, including the empirical coverage of intervals obtained by resampling dependent observations in blocks (Künsch 1989).
 
 ## 3. The simulated facility and grid
 
 ### 3.1 The facility
 
-The facility has $N = 1{,}000$ accelerators. A busy accelerator at power cap $u_k \in \{0.60, 0.70, 0.85, 1.00\}$ draws $0.70\,u_k$ kW plus 0.25 kW for the rest of its server, and does $f_k = u_k^{\alpha}$ units of work per hour, with $\alpha = 0.45$: at a 60% cap an accelerator does {{thr_60}} of its full-power work. An idle accelerator draws 0.10 kW. IT power is multiplied by $1 + o(T)$, where $o(T)$ is the cooling and distribution overhead at outdoor temperature $T$: free cooling below 8 °C, chillers whose coefficient of performance falls from 7.5 to 3 as the air warms above 16 °C, and a blend in between, so that the power usage effectiveness ranges from about 1.10 to 1.40. The facility's grid connection is {{p_cap}} kW; when the planned load would exceed it, the jobs with the most slack are throttled.
+The facility has $N=1{,}000$ accelerators and a {{p_cap}} kW grid connection. A training accelerator at power cap $u_k \in \{0.60,0.70,0.85,1.00\}$ draws $0.70u_k$ kW. Its share of the rest of the server draws another 0.25 kW. An idle accelerator draws 0.10 kW, so the incremental power of training is $e_k=0.70u_k+0.15$ kW. I assume throughput $f_k=u_k^{0.45}$ relative to operation at full power. At the lowest cap the accelerator completes {{thr_60}} of its full-power work in one hour. This assumed curve is an input to the simulation.
+
+Outdoor temperature $T$ determines the cooling and distribution overhead $o(T)$. Let $a$ be $(16-T)/8$ clipped to the interval $[0,1]$ and let $b$ be $7-0.18(T-18)$ clipped to $[3,7.5]$, with temperature in degrees Celsius. Facility power equals IT power multiplied by
+
+$$1+o(T)=1.06+\frac{a}{25}+\frac{1-a}{b}.$$
+
+This gives free cooling below 8 °C, chiller cooling above 16 °C and a blend in between. The resulting power usage effectiveness ranges from 1.10 to about 1.39.
 
 ### 3.2 Work
 
-**Inference** occupies about 30% of the accelerators on average, with a daily peak in the afternoon, a weekend dip, slow growth and persistent noise. It is served first and never deferred.
+**Inference** takes priority and runs at full power. Its load averages about 30% of the cluster, peaks in the afternoon and falls at weekends. Demand includes a slow upward trend and persistent noise and is capped at 60% of the cluster.
 
-**Training jobs** arrive as a Poisson process whose rate doubles in working hours on weekdays. Job sizes are lognormal (median 40 accelerator-hours at full power, log-standard deviation 1.1, capped at 1,500); each job can use 8, 16, 32 or 64 accelerators at once (probabilities 0.35, 0.30, 0.20, 0.15); its deadline is its release hour plus its minimum run time plus a slack of 3, 12, 24, 48 or 72 hours (probabilities 0.15, 0.20, 0.30, 0.20, 0.15). The arrival rate is set so that inference and training together demand 68% of the accelerators on average in the base scenario. Work is measured in accelerator-hours at full power, and *useful work* is training work plus inference accelerator-hours.
+**Training** submissions follow an hourly Poisson process. The arrival rate doubles from 08:00 to 19:00 on weekdays. I set the mean rate to target combined inference and training demand of 68% of full-power capacity in the base scenario. Training work has a lognormal distribution with median 40 full-power accelerator-hours and log standard deviation 1.1, capped at 1,500 accelerator-hours. A job can use at most 8, 16, 32 or 64 accelerators, with probabilities 0.35, 0.30, 0.20 and 0.15. Its deadline equals its release hour plus its minimum full-power duration rounded up to a whole hour, plus 3, 12, 24, 48 or 72 hours of slack with probabilities 0.15, 0.20, 0.30, 0.20 and 0.15. The tight-deadline scenario multiplies the added slack by 0.4 and rounds it to whole hours.
+
+**Useful work** is the sum of training work performed at full-power equivalent speed and inference accelerator-hours served. Each controller receives the same submissions within a simulated world. Different schedules can leave different backlogs after 28 days. The simulation stops there, so the comparison concerns work performed within the window. It excludes the future energy and cost of completing the outstanding work.
 
 ### 3.3 The grid
 
-Grid demand, in shares of its typical peak, follows a daily profile with morning, afternoon and evening peaks, a weekend dip, a response to heat and cold, and persistent noise. Solar output is a clear-sky curve dimmed by persistent cloud (installed capacity 45% of peak demand); wind is a persistent logistic process (30%). The *residual demand* left for dispatchable plant, plus an hour-to-hour surprise (an AR(1) process with standard deviation 0.03 and persistence 0.7, standing for outages, imports and ramping limits) that no published forecast anticipates, sets the marginal plant on a merit order:
+Demand follows a daily curve with morning, afternoon and evening peaks, a weekend dip, temperature effects and persistent noise. Solar output follows a daylight curve with persistent cloud cover. Wind output follows a persistent process with a logistic transformation. Installed solar and wind capacities equal 45% and 30% of typical peak demand. The residual load used to select the marginal plant equals demand less solar and wind output plus a disturbance representing outages, imports and ramping limits. The disturbance follows a stationary first-order autoregression with persistence 0.7 and standard deviation 0.03 in units of peak demand.
 
-* **Gas grid (base):** clean baseload (0 t CO₂/MWh) up to 42% of peak, combined-cycle gas (0.40 t/MWh, &#36;45–70/MWh) up to 84%, peaking plant (0.70 t/MWh, &#36;120–220/MWh) up to 114%, then scarcity (&#36;400/MWh). Cheap hours are clean hours.
-* **Coal grid:** clean baseload up to 36%, coal (0.98 t/MWh, &#36;25–35/MWh) up to 62%, combined-cycle gas (0.40, &#36;50–72) up to 92%, peakers up to 117%. At night and on weak-renewable middays the marginal plant is cheap coal; in the evening, dearer but cleaner gas. Cost and carbon disagree.
+The two merit orders differ in where coal enters the mix. All prices below are in US dollars per MWh before adjustments for fuel prices. All intensities are tonnes of CO₂ per MWh.
 
-Transitions between plants are smoothed over 2% of peak demand; when renewables exceed demand the price is zero and the marginal emissions are zero. Fossil fuel prices drift slowly and unpredictably. Emissions are counted at the marginal intensity: the question is what moving load changes.
+* **Gas margin.** Clean baseload supplies up to 42% of peak demand at a price of 2–6 and an intensity of zero. Combined-cycle gas extends to 84% at 45–70 and 0.40. Peaking plant extends to 114% at 120–220 and 0.70.
+* **Coal margin.** Clean baseload extends to 36%, followed by coal up to 62% at 25–35 and 0.98. Combined-cycle gas extends to 92% at 50–72 and 0.40. Peaking plant extends to 117% at 120–220 and 0.70. Cheap coal can therefore have higher emissions than more expensive gas.
+
+Above the final band, the scarcity price is 400 and the intensity is 0.75. Price rises linearly within each generation band, with a persistent fuel multiplier for fossil generation. Marginal emissions change smoothly at the band boundaries using logistic transitions with a scale of 0.02 of peak demand. Negative residual load gives a zero price and near-zero marginal emissions. The simulated facility takes these hourly prices and marginal intensities as given.
 
 ### 3.4 Forecasts
 
-At the start of every hour the controllers see forecasts of residual demand, outdoor temperature and inference load for the next 96 hours, and compute price and marginal intensity from the forecast residual. Each forecast error is a sum of revisions made at every later issue time, so that successive forecasts of the same hour move towards the truth like a random walk and the error grows with lead time: the standard deviation at lead $l$ is $s_{\max}(1 - e^{-(l+1)/\tau})$, with $(s_{\max}, \tau) = (0.07, 16)$ for residual demand, $(2.5\,°\mathrm{C}, 30)$ for temperature and $(10\%, 8)$ for inference. The residual surprise of Section 3.3 is added to every error. Training jobs are known only once submitted.
+Each hour the facility receives forecasts of residual demand, temperature and inference load for leads $\ell=0,\ldots,95$. A forecast error is the forecast minus the realised value, expressed in relative terms for inference. The revision component has standard deviation
+
+$$s_\ell=s_{\max}\left(1-\exp[-(\ell+1)/\tau]\right).$$
+
+The pairs $(s_{\max},\tau)$ are $(0.07,16)$ for residual demand, $(2.5,30)$ for temperature and $(0.10,8)$ for relative inference load. The simulator sums independent revisions across issue times. Within each issue, standardised revisions have correlation $0.85$ between adjacent leads. The published residual forecast omits the grid disturbance, so its error equals the revision component minus that disturbance. The total residual error has standard deviation $\sqrt{s_\ell^2+0.03^2}$. The price and emissions forecasts use the merit order at the forecast residual load and hold the current fuel multiplier fixed throughout the horizon.
 
 ### 3.5 Scenarios
 
 {{table_scenarios_md}}
 
-Each world is drawn from independent random streams keyed by (seed, replicate, stream), so the four scenarios share every draw they do not change: replicate $r$ of the coal scenario has the same weather, demand, renewables and jobs as replicate $r$ of the base scenario. Each run has an 11-day history (for forecasts and arrivals), a 3-day warm-up under the status quo, and a 28-day evaluation window starting on a Monday.
+Random streams are keyed by seed, replicate and component. For example, a coal-margin run and the corresponding base run use identical jobs, weather, demand and renewable generation. Each world provides 11 days of forecast and arrival history, followed by three days of status-quo operation to initialise the queue. Evaluation spans 28 days from a Monday. The simulator also generates the future inputs needed for the final planning horizons.
 
 ## 4. Controllers
 
-Every hour, each controller returns the number of accelerators to run training work at each power level. A common dispatcher then serves inference first, runs every job with less than an hour of slack at full power (a guard common to all controllers), and gives the planned accelerators to the remaining jobs in order of least slack, the most urgent at the highest power. A job's *slack* (laxity) at hour $t$ is $d_j - t - R_j/q_j$, where $d_j$ is its deadline, $R_j$ its remaining work and $q_j$ its parallelism.
+The controller requests a continuous allocation of training accelerators at each power level for the current hour. The dispatcher assigns that capacity to jobs. For remaining work $R_j$, parallelism limit $q_j$ and deadline $d_j$, a job's slack at hour $t$ is
+
+$$L_j(t)=d_j-t-R_j/q_j.$$
+
+The dispatcher reserves capacity for actual inference demand. It then gives jobs with less than one hour of slack priority at full power in order of increasing slack, subject to the available accelerators. These assignments count against the controller's request, starting at the highest power level. The dispatcher allocates the remaining plan in the same urgency order, using higher power levels first. If actual facility power would exceed the grid connection, it reduces training allocations starting with the jobs with the most slack. Fractional allocations represent fractions of an accelerator-hour. The simulator charges each hour at its realised price and marginal emissions intensity.
 
 ### 4.1 Baselines
 
-* **Status quo:** every job runs as soon as it arrives, at full power.
-* **Fixed cap:** the same, at a 70% power cap.
-* **Carbon threshold rule:** run freely in hours whose forecast marginal intensity is in the cleanest 40% of the coming 24 hours; otherwise run only jobs with less than six hours of slack.
-* **Perfect foresight:** the linear program below with the true grid, weather, inference and future jobs over the next 96 hours: a bound on what planning can achieve, not a controller.
+* **Status quo.** Request as much work as current parallelism and forecast spare capacity allow at full power.
+* **Fixed cap.** Make the same request at 70% power. The common urgency rule can override this cap.
+* **Carbon threshold.** Request full-power operation when the current forecast intensity is at or below the 40th percentile of the next 24 hourly forecasts, including this hour. In other hours request capacity for jobs with less than six hours of slack.
+* **Perfect foresight.** Supply the rolling planner with the realised grid, weather, inference demand and job arrivals for the next 96 hours. This benchmark still uses the common dispatcher, a finite horizon and a joint cost and carbon objective. A different policy can achieve lower emissions in a given run.
 
 ### 4.2 The planning problem
 
-Divide the next 96 hours into $P = 36$ periods $p$ of length $\Delta_p$: twelve of one hour, six of two hours and eighteen of four. For scenario $s$, let $c_{sp} = \sum_{h \in p} (\lambda_{sh} + \kappa\,\gamma_{sh})(1 + o_{sh})$ be the period's cost per kWh of IT power, with price $\lambda$, marginal intensity $\gamma$, an internal carbon price $\kappa$ (&#36;{{carbon_price}} per tonne of CO₂) and overhead $o$; let $e_k$ be the power a busy accelerator at level $k$ draws above idle and $f_k$ its throughput. The decision variables are $n_{spk} \ge 0$, accelerators at level $k$ in period $p$, and the cumulative work $W_{sp}$. The problem is
+The 96-hour horizon has $P=36$ periods consisting of twelve one-hour, six two-hour and eighteen four-hour intervals. Period $p$ lasts $\Delta_p$ hours and ends at $\tau_p$ hours from now. For scenario $s$ and hour $h$, let $\lambda_{sh}$ denote the price in dollars per MWh, $\gamma_{sh}$ the marginal intensity in tonnes of CO₂ per MWh, and $\kappa$ the internal carbon price, set to {{carbon_price}} dollars per tonne in the main study. Define
 
-$$\min_{n, W, \sigma, \omega} \frac{1}{S} \sum_{s=1}^{S} \Big[ \sum_{p,k} c_{sp}\, e_k\, n_{spk} \;-\; v_s W_{sP} \;+\; \pi \sum_p \Delta_p (\sigma_{sp} + \omega_{sp}) \Big]$$
+$$g_{sh}=(\lambda_{sh}+\kappa\gamma_{sh})(1+o_{sh}),\qquad c_{sp}=\frac{1}{1000}\sum_{h\in p}g_{sh}.$$
 
-subject to, for every scenario $s$ and period $p$,
+Here $c_{sp}$ is the cost in dollars of one additional kW of IT load sustained throughout the period. The sum covers one-hour slots and the divisor converts kWh to MWh. Inference and idle power are fixed given the scenario. The objective charges the incremental training load and credits work performed by the horizon at a terminal value
 
-$$W_{sp} = W_{s,p-1} + \Delta_p \sum_k f_k\, n_{spk}, \qquad \sum_k n_{spk} \le A_{sp}, \qquad \sum_k e_k\, n_{spk} \le \bar{P}_{sp} + \omega_{sp},$$
+$$v_s=\min_k(e_k/f_k)\,\frac{1}{96{,}000}\sum_{h=0}^{95}g_{sh}.$$
 
-$$W_{sp} + \sigma_{sp} \ge M_{sp}, \qquad 0 \le W_{sp} \le R_{sp}, \qquad n_{s1k} = n_{1k} \text{ for all } s, \qquad \sigma, \omega \ge 0.$$
+The planner chooses accelerator allocations $n_{spk}$ and cumulative training work $W_{sp}$, with $W_{s0}=0$. The variables $\sigma_{sp}$ and $\omega_{sp}$ measure shortfalls in mandatory work and excess IT power. For $S$ equally weighted scenarios it minimises
 
-Here $A_{sp}$ is the number of accelerators free of inference in the period, and no more than the total parallelism of the jobs released by its start; $\bar{P}_{sp}$ is the IT power left under the grid connection after inference and idle accelerators; $R_{sp}$ is the work released by the period's end. The deadline constraint uses the *mandatory work* $M_{sp} = \sum_j \max\{0,\; R_j - q_j \max(0, d_j - \tau_p)\}$, the work that must be done by the end $\tau_p$ of period $p$ for every job to finish on time at full parallelism, summed over the backlog and the scenario's future jobs. Cumulative constraints keep the problem linear without assigning work to individual jobs; the dispatcher does that. The terminal value $v_s$, the cost of a unit of work at the scenario's mean cost in the most efficient power level, keeps the program from deferring all work beyond the horizon; $\sigma$ and $\omega$ are penalised slacks ($\pi$, &#36;5 per accelerator-hour or kWh per hour) that keep the program feasible when a deadline or the grid connection cannot be met. The last constraint, non-anticipativity, makes all scenarios share the first hour's decision, which is the one implemented; the problem is re-solved every hour.
+$$\frac{1}{S}\sum_{s=1}^S\left[\sum_{p,k}c_{sp}e_kn_{spk}-v_s W_{sP}+\sum_p\Delta_p(\pi_W\sigma_{sp}+\pi_P\omega_{sp})\right].$$
 
-With $S$ scenarios the program has $K + S[(P-1)K + 3P]$ variables, {{lp_vars}} for $S = 12$, and is solved with the HiGHS solver through SciPy.
+The constraints for each scenario and period are
 
-### 4.3 Scenarios from the facility's own history
+$$W_{sp}=W_{s,p-1}+\Delta_p\sum_k f_k n_{spk},\qquad 0\le W_{sp}\le R_{sp},$$
 
-**Model predictive control (MPC)** solves the program with one scenario: the published point forecasts and only the jobs already submitted.
+$$\sum_k n_{spk}\le A_{sp},\qquad \sum_k e_kn_{spk}\le\bar P_{sp}+\omega_{sp},$$
 
-**The proposed stochastic MPC** uses twelve. Scenario $s$ draws an issue hour $t_s$ at random from the past week whose 96-hour forecast has been fully observed, and takes its forecast errors: the residual-demand, temperature and inference error paths are subtracted from the current forecasts, and price and marginal intensity follow from the merit order. It also draws a number of days $b_s \in \{1, \dots, 4\}$ and adds, as future jobs, the jobs that were submitted $b_s$ (or more) days earlier at the same hour of day. The scenarios therefore carry the facility's own forecast skill and job mix, including their dependence across lead times, without a parametric model of either.
+$$W_{sp}+\sigma_{sp}\ge M_{sp},\qquad n_{s1k}=n_{11k},\qquad n_{spk},\sigma_{sp},\omega_{sp}\ge0.$$
+
+$R_{sp}$ is the work available from the backlog and arrivals before the end of the period. $A_{sp}$ is the smaller of the minimum hourly capacity free of inference, floored at zero, and the total parallelism of jobs released by the period's start. The power budget $\bar P_{sp}$ is the minimum hourly IT headroom after allowing for cooling, inference and the idle draw of all other accelerators.
+
+For each job in the current backlog or scenario arrivals, let $D_{sj}$ denote hours from now to its deadline and $R_{sj}$ its remaining work or full size on arrival. The mandatory work by the period's end is
+
+$$M_{sp}=\sum_j\max\{0,R_{sj}-q_j\max(0,D_{sj}-\tau_p)\}.$$
+
+The planner charges $\pi_W=5$ dollars per accelerator-hour of shortfall per hour and $\pi_P=5$ dollars per kWh of excess IT power. The dispatcher enforces the physical grid limit. The aggregate work constraints approximate job scheduling and can leave individual deadlines unmet.
+
+All scenarios share the first hour's decision. Later decisions are specific to each scenario. The controller applies only the first allocation and solves again the next hour. With $K=4$ power levels there are $K+S[(P-1)K+3P]$ variables, or {{lp_vars}} with twelve scenarios. The implementation calls HiGHS through SciPy and falls back to the status quo if the solver reports failure.
+
+### 4.3 Point forecasts and resampled scenarios
+
+**Point-forecast MPC** uses a single published forecast and the existing queue. It assumes no new submissions over the horizon.
+
+**Stochastic MPC** draws twelve scenarios. Each draws one of the 168 most recent issue hours with a complete observed 96-hour forecast history. The controller subtracts the historical residual and temperature error paths from the current forecasts and divides forecast inference demand by one plus the historical relative error. It recalculates price and emissions from the resampled residual.
+
+For arrivals, each scenario independently draws $b$ uniformly from one to four. For lead $\ell=1,\ldots,95$ it replays submissions from hour $t+(\ell\bmod 24)-24b$, shifting deadlines by the same amount as releases. This repeats one historical daily pattern at matching hours of the day. Comparisons with point-forecast MPC therefore measure the combined effect of resampling forecast errors and anticipating new submissions.
 
 ## 5. Verifying the saving
 
 ### 5.1 The target
 
-The quantity an operator would report is the relative change in emissions per unit of useful work over the month,
+Let $A$ denote status-quo operation and $B$ stochastic MPC. For the same simulated month, let $C$ be facility emissions at hourly marginal intensities and $U$ useful work performed. The full-cluster target is
 
-$$\Delta = \frac{C^{B} / U^{B}}{C^{A} / U^{A}} - 1,$$
+$$\Delta=\frac{C^B/U^B}{C^A/U^A}-1.$$
 
-where $C$ is facility emissions at the marginal intensity, $U$ useful work, $A$ the status quo and $B$ the new controller. In the simulation both are known, from two runs of the same world. In a facility only one can run at any moment.
+A negative change indicates a reduction. Running the entire simulated month under each controller gives the reference value. The verification designs estimate it from observations available under a single operating arrangement.
 
 ### 5.2 Six designs
 
-* **Before–after:** $A$ for 14 days, then $B$ for 14 days.
-* **Regression energy baseline:** on the same run, a regression of hourly facility energy on training work, inference, cooling-degree hours above 16 °C and their interactions, fitted on the first half and used to predict the second; both measured and predicted energy are booked at the hourly marginal intensity. This is how savings of efficiency projects are commonly verified.
-* **Switchbacks:** $A$ and $B$ alternate in randomly ordered blocks of one day; of two days, discarding the first day of each block; or of four days, discarding the first two. Discarding days (a washout) is meant to limit carryover: work deferred in one block runs in the next.
-* **Pod split (proposed):** the cluster is split into two pods of 500 accelerators with half the grid connection each; every submitted job is assigned to one at random; one pod runs $A$ and the other $B$ for the whole month.
+**Before–after** runs $A$ for 14 days and $B$ for the next 14. **Three switchbacks** assign controllers to blocks of one, two or four days. The assignments are randomly permuted with equal counts in the one- and two-day designs. For seven four-day blocks, a fair draw assigns the extra block. Adjacent blocks may use the same controller. The three designs discard the first zero, one or two days of each block, respectively, to limit carryover.
 
-The designs that compare different days divide each day's emissions by the day's useful work times its mean marginal intensity, the adjustment an analyst would make for the grid's day-to-day swings; the pods share their days and need none. Intervals are 90% percentile bootstrap intervals over days: moving blocks of three days within each half (before–after and baseline, with the regression refitted on each resample), whole blocks within each arm (switchbacks), and moving blocks of four days resampled jointly for the two pods (Künsch 1989).
+These four time comparisons adjust for day-to-day shifts in grid intensity. For retained days $\mathcal D_g$ assigned to arm $g$, let $\bar\gamma_d$ be the unweighted mean of hourly marginal intensities on day $d$. Each arm uses a ratio of sums,
 
-### 5.3 What can go wrong
+$$Q_g=\frac{\sum_{d\in\mathcal D_g}C_d}{\sum_{d\in\mathcal D_g}U_d\bar\gamma_d},\qquad \widehat\Delta=Q_B/Q_A-1.$$
 
-In the language of causal inference the unit of a switchback is a block of time, and its outcome depends on earlier blocks' treatments (carryover; Bojinov, Simchi-Levi and Zhao 2023): a controller that defers work leaves a backlog that the next block inherits, whichever controller runs it. Before–after compares different weeks, which differ in weather, grid and jobs. A regression baseline models the energy the old controller would have used, but the saving of a carbon-aware controller is mostly in *when* energy is used, which a model of hourly energy given hourly work does not see. The pod split compares the two controllers on the same hours and the same kind of jobs; it assumes the pods do not interfere (no shared queue, cooling or connection limit binding jointly; Hudgens and Halloran 2008), and it measures the effect at half scale.
+**Regression energy baseline** uses the before–after run. I fit hourly facility energy by least squares in the first half, using an intercept, training work, inference, positive degrees above 16 °C and interactions of this temperature term with each workload. I predict energy for the second half using that half's observed work and weather. The estimate is the ratio of actual to predicted emissions minus one, using the same hourly marginal intensities for both totals.
+
+**Randomised pod split** assigns each training job independently with equal probability to one of two 500-accelerator pods. Each receives half the inference demand and half the grid connection. One runs $A$ and the other $B$ throughout evaluation. The estimate compares their emissions per unit of useful work directly.
+
+The nominal 90% intervals use the 5th and 95th bootstrap percentiles. Before–after and regression resample three-day moving blocks separately within each half. The regression is refitted on each resample. Switchbacks resample whole retained blocks within each arm. The pods resample the same four-day moving blocks jointly (Künsch 1989). I use 400 resamples for regression and 1,000 for each other design.
+
+### 5.3 Sources of error
+
+Before–after compares different weeks. Grid adjustment can leave differences in weather, workloads and the timing of clean hours. Switchbacks also inherit unfinished jobs from previous blocks (Bojinov, Simchi-Levi and Zhao 2023). Block duration and discarded days change together here, so their separate effects cannot be identified. The regression conditions on the new controller's hourly work schedule and can miss savings from moving work across hours. The pod split compares simultaneous operations but measures performance at half scale. Shared cooling or a joint power limit could introduce interference in a real facility (Hudgens and Halloran 2008).
 
 ## 6. Study design
 
-{{reps_design_text}} Every replicate runs all six controllers; in the base and busy scenarios the six verification designs are also run for the proposed controller. The internal carbon price was varied separately on the coal grid, from &#36;0 to &#36;400 per tonne, on {{cp_reps}} replicates. Monte Carlo standard errors of mean changes are reported where they matter; all differences between controllers are paired by replicate. The main study took {{hours}} hours on {{workers}} worker processes, and the carbon-price runs 45 minutes more.
+{{reps_design_text}} Every simulated month is evaluated under all six controllers. The six verification designs are evaluated in the base and busy scenarios. The main simulations, including verification, took {{hours}} hours on {{workers}} workers. A separate sensitivity analysis uses the first {{cp_reps}} coal-margin replicates at internal carbon prices of 0, 25, 50, 100, 200 and 400 dollars per tonne. Reported electricity costs exclude this internal charge.
+
+For each replicate I calculate percentage changes in emissions, electricity cost and energy per unit of useful work relative to its own status quo. I report means across replicates within each scenario. Monte Carlo standard errors use the sample standard deviation of the paired changes divided by the square root of the replicate count. The benchmark comparison is the median across replicates of the ratio of a controller's emissions-intensity reduction to the perfect-foresight reduction. This ratio can exceed 100%.
+
+The late-job measure is the fraction of training jobs due during the evaluation window that finish after their deadlines or remain unfinished at the end. I average these fractions across replicates. Verification error is $100(\widehat\Delta-\Delta)$ in percentage points. Positive bias indicates an underestimate of the saving when the true change is negative. Coverage is the fraction of intervals containing the corresponding full-cluster reference value.
 
 ## 7. Results
 
-### 7.1 What each controller saves
+### 7.1 Efficiency and throughput in the base scenario
+
+The stochastic controller reduced emissions per unit of useful work by {{ccabs_smpc}} and the electricity bill per unit by {{kcabs_smpc}}. Across the {{reps_base}} base months, the 10th and 90th percentiles of the emissions change were {{ccp10_smpc}} and {{ccp90_smpc}}. This range describes variation between simulated months. The smaller standard errors in Table 2 describe uncertainty in the estimated mean.
 
 {{table_ctrl_base_md}}
 
-Table 2 gives the base scenario and Figure 1 one week of one facility.
+A fixed power cap reduced energy per unit by {{ecabs_cap}} and emissions per unit by {{ccabs_cap}}. The threshold rule changed energy per unit by {{ec_threshold}} while reducing emissions per unit by {{ccabs_threshold}}. This distinction matters. A policy can move consumption to cleaner hours with very little change in the number of kilowatt-hours used. The stochastic controller combined both approaches and performed {{capped_smpc}} of training work below full power.
 
-![Figure 1. One simulated week of the base scenario: the grid's marginal intensity and price, and the accelerators in use by power level under the status quo and the proposed controller.](../figures/fig1_week.png)
+![The hourly grid signals and allocation of accelerator time in week two of the first base month.](../figures/fig1_week.png)
 
-The fixed power cap alone cut emissions per unit of work by {{ccabs_cap}}, entirely through efficiency: energy per unit of work fell by {{ecabs_cap}}. The carbon threshold rule moved work to clean hours and cut emissions by {{ccabs_threshold}}, with energy per unit of work unchanged ({{ec_threshold}}). The two predictive controllers combined both levers and cut emissions by {{ccabs_mpc}} (point forecasts) and {{ccabs_smpc}} (proposed), against {{ccabs_oracle}} with perfect foresight. In this scenario the two were indistinguishable: each captured a median of about {{oshare_smpc}} of the perfect-foresight saving. Electricity cost fell with emissions ({{kc_smpc}}), because on the gas grid cheap hours are clean hours. No controller lost work: a controller that defers work carries some of it past the end of the window, so the proposed controller did {{wcabs_smpc}} less training work inside the 28 days than the status quo (the point-forecast controller {{wcabs_mpc}} less), which is why every comparison is per unit of useful work. No job finished late in the base scenario under any controller. The status quo also ran into the grid connection limit: about {{curt_asap}} accelerator-hours a month were throttled to stay under it, against {{curt_smpc}} under the proposed controller, which plans within the limit.
+*Figure 1. The same arrivals under immediate dispatch and stochastic control. The two upper panels show marginal emissions and electricity price. The lower panels separate inference from training at each power level. The labels above those panels refer to the full month.*
 
-### 7.2 When uncertainty matters
+Every policy received the same submissions. Under stochastic control the change in training work performed within 28 days was {{wd_smpc}}, and the change in useful work including inference was {{uc_smpc}}. Some work remained in the queue when measurement stopped. Neither this policy nor immediate dispatch missed any deadlines due in these base months. A job due after the final hour can remain unfinished without counting as a miss. The study does not follow the queue to completion.
+
+### 7.2 Where anticipation helped
 
 {{table_ctrl_scen_md}}
 
-Table 3 gives every scenario, and Figure 2 shows the changes with their Monte Carlo intervals.
+Averaging over the four scenarios would hide a reversal. At base load, the difference between stochastic and point-forecast MPC in emissions change was {{diff_smpc}} percentage points (paired Monte Carlo standard error {{diffse_smpc}}). On the busy cluster it was {{diff_smpc_busy}} points ({{diffse_smpc_busy}}). A negative difference favours the stochastic policy. The policies differ in their treatment of future job arrivals as well as forecast errors, so these differences describe the combined policy change.
 
-![Figure 2. Change in emissions and cost per unit of work against the status quo, by controller and scenario.](../figures/fig2_controllers.png)
+At high load, point-forecast MPC missed at least one deadline in {{late_n_mpc_busy}} of {{reps_busy}} months, with a mean late share of {{late_mpc_busy}} and a worst-month share of {{latemax_mpc_busy}}. Stochastic MPC missed none. Its in-window training work changed by {{wd_smpc_busy}} relative to immediate dispatch. These findings make backlog measurement particularly important on a busy cluster.
 
-When the cluster is busy, a controller that plans only for the jobs already submitted defers work into hours that new arrivals will also need. In the busy scenario the point-forecast controller left {{late_mpc_busy}} of jobs late (worst facility: {{latemax_mpc_busy}}) and cut emissions by {{ccabs_mpc_busy}}. The proposed controller, whose scenarios include resampled arrivals, left no job late and cut emissions by {{ccabs_smpc_busy}}: {{oshare_smpc_busy}} of the perfect-foresight saving, against {{oshare_mpc_busy}}. It also saved more on the coal grid ({{ccabs_smpc_coal}} against {{ccabs_mpc_coal}}). With tighter deadlines all controllers saved less, because there is less slack to move, and the point-forecast controller did slightly better ({{cc_mpc_tight}} against {{cc_smpc_tight}}). In a cluster no busier than the base one, the proposed controller's hedge cost a little of the saving and protected little, since late jobs were rare for both controllers. The value of planning on scenarios therefore depends on how full the cluster is.
+![Changes in emissions and cost for five alternatives to immediate operation in four scenarios.](../figures/fig2_controllers.png)
 
-### 7.3 When cheap power is dirty
+*Figure 2. Changes per unit of useful work compared with immediate dispatch. The horizontal lines show approximate 95% Monte Carlo intervals for the means. Each interval extends 1.96 standard errors in either direction.*
 
-On the coal grid, the cheapest hours are often the dirtiest. The threshold rule, which looks only at carbon, cut emissions by {{ccabs_threshold_coal}} but raised the electricity bill by {{kcabs_threshold_coal}}. The proposed controller, with carbon priced at &#36;{{carbon_price}} per tonne in its objective, cut both: emissions by {{ccabs_smpc_coal}} and cost by {{kcabs_smpc_coal}}.
+With less slack, point-forecast MPC reduced emissions per unit by {{ccabs_mpc_tight}}, compared with {{ccabs_smpc_tight}} under stochastic MPC. Their paired difference was {{diff_smpc_tight}} points ({{diffse_smpc_tight}}). The point policy missed deadlines in {{late_n_mpc_tight}} of {{reps_tight}} months in this scenario and {{late_n_mpc_coal}} of {{reps_coal}} coal-margin months. Small nonzero rates in Table 3 appear as less than 0.01%. None of the {{replicates_total}} stochastic-policy runs recorded a late job. This observation cannot establish a zero risk of delay in deployment.
+
+The perfect-forecast policy plans over a finite horizon and also values electricity cost. In {{beats_oracle}} of the {{reps_base}} base months, stochastic MPC achieved a lower emissions intensity than that benchmark. The median ratio of emissions reductions in Table 2 describes a comparison between two policies. It need not lie between zero and 100%.
+
+### 7.3 The price of shifting consumption
+
+On the coal-margin grid the threshold rule reduced emissions per unit by {{ccabs_threshold_coal}} but changed electricity cost per unit by {{kc_threshold_coal}}. Stochastic MPC reduced emissions by {{ccabs_smpc_coal}} and cost by {{kcabs_smpc_coal}} per unit. Its emissions change relative to point-forecast MPC was {{diff_smpc_coal}} percentage points ({{diffse_smpc_coal}}).
 
 {{table_cp_md}}
 
-Table 4 and Figure 4 show the trade-off as the internal carbon price varies. With no carbon price the controller chased cheap hours, which on this grid are often coal hours: it cut cost by {{cp_kcabs_0}} but emissions by only {{cp_ccabs_0}}, less than the energy it saved ({{cp_ec_0}}), because the work it moved went to dirtier hours. Between &#36;50 and &#36;100 per tonne the emissions cut rose from {{cp_ccabs_50}} to {{cp_ccabs_100}} while the cost saving fell from {{cp_kcabs_50}} to {{cp_kcabs_100}}. Above &#36;100 a higher price bought little: at &#36;400 emissions fell by {{cp_ccabs_400}} and cost by {{cp_kcabs_400}}. At every price the bill was lower than under the status quo (at the higher prices by about the energy the power caps saved), and no job was late. The results at &#36;100 differ slightly from Section 7.2 because only the first {{cp_reps}} replicates were run here.
+In the sensitivity sample, a controller selecting on cost alone changed emissions by {{cp_cc_0}} and cost by {{cp_kc_0}}. At 100 dollars per tonne the corresponding changes were {{cp_cc_100}} and {{cp_kc_100}}. At 400 dollars they were {{cp_cc_400}} and {{cp_kc_400}}. Each pair compares the same {{cp_reps}} months with immediate dispatch. Table 3 uses all {{reps_coal}} coal-margin months, which explains why the estimates at 100 dollars may differ slightly.
 
-![Figure 4. The proposed controller on the coal-margin grid at internal carbon prices from zero to 400 dollars per tonne.](../figures/fig4_carbon_price.png)
+Most of the emissions benefit appeared by 100 dollars per tonne. Raising the price from 0 to 100 dollars shifted emissions per unit by {{cp_delta_cc_100}} percentage points (SE {{cp_se_cc_100}}) and electricity cost per unit by {{cp_delta_kc_100}} points (SE {{cp_se_kc_100}}). A further increase to 400 dollars yielded a smaller emissions change of {{cp_delta_cc_400}} points (SE {{cp_se_cc_400}}) while eroding the cost saving by {{cp_loss_400}} points (SE {{cp_se_kc_400}}). Each contrast pairs the same months and uses immediate dispatch as the common denominator.
 
-### 7.4 How to measure the saving
+![Changes in emissions and electricity cost on the coal-margin grid at six different internal carbon prices.](../figures/fig4_carbon_price.png)
+
+*Figure 3. Each point represents one price used by the scheduler. The axes show mean changes per unit of useful work. The bars represent approximate 95% Monte Carlo intervals on each axis. The internal carbon charge affects scheduling decisions and is excluded from electricity expenditure.*
+
+### 7.4 Which verification designs recovered the saving?
 
 {{table_verify_md}}
 
-Table 5 and Figure 3 compare the designs. The regression energy baseline reported a saving of {{vest_baseline}} on average when the truth was {{vtruth}}. It captured roughly the energy saved by power caps (energy per unit of work fell by {{ecabs_smpc}}) but not the emissions avoided by moving work in time, and its narrow intervals contained the truth in {{vcov_baseline}} of facilities. Before–after remained biased by {{vb_before_after}} points after the grid adjustment, and was noisy (RMSE {{vrmse_before_after}} points; coverage {{vcov_before_after}}). One-day switchbacks were biased towards zero ({{vb_switch_1d}} points), because work deferred on a $B$ day ran on the following $A$ day. The washout cut the bias to {{vb_switch_2d}} with two-day blocks and {{vb_switch_4d}} with four-day blocks, and the RMSE from {{vrmse_switch_1d}} to {{vrmse_switch_2d}} and {{vrmse_switch_4d}}. With fewer usable days, though, their intervals contained the truth in only {{vcov_switch_2d}} and {{vcov_switch_4d}} of facilities. The pod split had a mean error of {{vb_pod_split}} points, an RMSE of {{vrmse_pod_split}} and {{vcov_pod_split}} coverage in the base scenario, and {{vb_pod_split_busy}}, {{vrmse_pod_split_busy}} and {{vcov_pod_split_busy}} in the busy one. Its intervals were, if anything, too wide in the base scenario, yet narrower than those of every design except the regression baseline (average width {{vwid_pod_split}} points, against {{vwid_switch_4d}} for four-day switchbacks).
+The pod split had the lowest root mean squared error in both scenarios. In base months its signed mean error was {{vb2_pod_split}} percentage points and its mean absolute error was {{vmae2_pod_split}} points. At high load those values were {{vb2_pod_split_busy}} and {{vmae2_pod_split_busy}}. An average close to zero can conceal errors in opposite directions. The absolute and squared errors show that the small bias here also came with a comparatively narrow spread.
 
-![Figure 3. Estimated minus true change in emissions per unit of work, by verification design.](../figures/fig3_verify.png)
+The pod intervals contained the full-cluster effect in {{vcov_pod_split}} of base months and {{vcov_pod_split_busy}} of busy months. The {{vcov_pod_split}} figure indicates conservative intervals in this sample. At base load the regression intervals averaged only {{vwid_baseline}} points wide and covered {{vcov_baseline}} of effects. The baseline estimated a mean change of {{vest_baseline}} where the reference was {{vtruth}}. Conditioning on the observed timing of training leaves the regression little opportunity to recover the effect of moving work.
 
-### 7.5 Computing cost
+![Signed errors for each of the six verification designs in the base and busy cases.](../figures/fig3_verify.png)
 
-Simulating a 28-day month took {{secs_mpc}} seconds with the point-forecast controller and {{secs_smpc}} seconds with the proposed one, on one processor core: at most {{per_solve_smpc}} seconds per hourly decision, counting the simulation itself. A facility makes one decision an hour, so either is negligible.
+*Figure 4. Each dot shows one estimated change minus the full-cluster reference in percentage points. A positive value means the design understated the saving. The black bar marks the median. The percentage at right gives empirical coverage of the nominal 90% interval.*
+
+The two-day switchback with a one-day washout had the lowest root mean squared error among the switchbacks in both settings. Its intervals covered {{vcov_switch_2d}} of effects at base load and {{vcov_switch_2d_busy}} when busy. All six designs recovered the direction of the change in the simulated verification months. Their ability to measure its size varied substantially.
+
+### 7.5 Computing time
+
+In the base scenario, simulating one month took an average of {{secs_mpc}} seconds for point-forecast MPC and {{secs_smpc}} seconds for stochastic MPC. The latter corresponds to {{per_solve_smpc}} seconds per controlled hour, including simulation overhead and the initial warm-up. These timings reflect concurrent work on the study machine. They do not isolate solver latency or measure the electricity consumed by the optimiser.
 
 ## 8. Discussion and limitations
 
-**A simulation, not a facility.** The grids, the jobs and the hardware are stylised. The saving depends above all on how much the marginal intensity varies within the slack of the jobs; on a grid whose marginal plant rarely changes, there is little to move. The pod split is the means to find out on a real facility.
+**Finite measurement windows.** A scheduler can change which jobs appear in a given month's totals. The intensity denominator counts training work performed plus inference served. It treats these as comparable accelerator-hours and gives no extra weight to the completion of a whole job. A field trial should follow the final cohort to completion and report both starting and ending queues. A fixed-work comparison would then include the energy required to drain the queue.
 
-**Marginal, not average, emissions.** The study counts emissions at the marginal intensity, which measures the consequence of moving load. Annual inventories often use average intensities, under which shifting load changes reported emissions differently. Estimating marginal intensities for a real grid is itself uncertain (Hawkes 2010; Siler-Evans, Azevedo and Morgan 2012).
+**How to interpret the emissions estimates.** The simulator multiplies the facility's hourly energy by an exogenous marginal emissions rate. These rates represent assumptions about the generator responding to a change in load. A large campus could itself affect the marginal generator, price or network constraints. The calculations cannot establish a change in a real grid's total emissions or serve as an annual emissions inventory.
 
-**Scale and interference.** The pod split estimates the effect on a half-size pod. In the simulation the half-size estimate was close to the full-scale truth (mean error {{vb_pod_split}} points in the base scenario, {{vb_pod_split_busy}} in the busy one); in a real facility, packing and network effects may differ with scale, and pods that share cooling or a connection limit can interfere. A longer split, or a split by time zone of jobs, may be needed.
+**What the simulation leaves out.** The model assumes a common power–throughput curve, divisible accelerator time, and no cost for pausing and resuming jobs. Hardware heterogeneity, communication bottlenecks and checkpoint overhead could all change the ordering of policies. The two grids and four scenarios are controlled comparisons with matched seeds. They do not constitute a random sample of data centres.
 
-**What is not modelled.** Moving work between sites, on-site storage, power-hungry checkpointing when jobs are paused, accelerator ageing under power cycling and the operator's revenue from grid services are all left out. Users' tolerance for waiting is taken as given through the deadline; a real deployment needs a way to ask for it.
+**Scale and statistical uncertainty.** Each pod operates at half scale. Separate power budgets and shared weather simplify the comparison. A shared cooling system, unequal hardware or a binding campus limit could cause one pod to affect the other. The intervals describe uncertainty under the chosen resampling scheme. Empirical coverage is estimated from only {{verified_base}} months per verification scenario. Uncertainty about the design of the simulator is outside those intervals.
 
-## 9. Recommendations
+## 9. Implications for a pilot
 
-1. **Collect a deadline with every job.** Without it, no controller can move work.
-2. **Control timing and power together.** In the simulation neither lever alone came close to the combined saving ({{cc_cap}} for the cap, {{cc_threshold}} for the threshold rule, {{cc_smpc}} for the proposed controller).
-3. **Plan on scenarios when the cluster is busy.** With spare capacity, point-forecast MPC did as well (slightly better with tight deadlines) for an eighth of the computing; in the busy cluster and on the coal grid the stochastic version saved more and kept every deadline.
-4. **Price carbon explicitly where cheap power is dirty**, and choose the price knowing what it buys (Table 4).
-5. **Verify with a randomised pod split, reported with a block-bootstrap interval.** Do not verify a carbon-aware controller with an energy regression baseline. If the cluster cannot be split, use switchback blocks of several days with a washout, and expect a bias towards zero of about a point and intervals that are too narrow.
+1. **Measure the queue before changing the scheduler.** Record release times, deadlines, work completed, remaining work and the effect of power limits on each job class. Include jobs spanning the end of a billing period.
+2. **Replay the site trace.** Compare immediate dispatch and both planning policies on the same workload. Reconstruct the grid forecasts that were available at each decision time. Pay particular attention to high utilisation and short deadlines.
+3. **Test the measurement design.** Where comparable capacity is available, randomise jobs between two simultaneous pods. Monitor shared constraints, check balance, and report uncertainty as well as the mean saving. If only time blocks are feasible, examine sensitivity to the block and washout lengths.
+4. **Report the trade-offs.** Set service targets first. Report total and per-unit energy, emissions and cost alongside throughput, backlog and late jobs.
 
 ## 10. Reproducibility
 
-The package `dcflex` (MIT licence) contains the simulation, the controllers, the verification designs and the study; the repository holds every result in this paper and the scripts that regenerate each table and figure from them. Every replicate can be rerun on its own from its seed. The website replays six of the study's facilities hour by hour and recomputes their totals in the browser.
+The accompanying archive contains the Python package *dcflex*, the raw controller and verification records, the separate carbon-price runs, summary tables and scripts that generate this paper and the interactive replay. The README gives the reproduction commands. The file *results/run_meta.json* records the environment and elapsed time of the main study. The simulation identifies a month by its scenario and replicate number. The demonstration replays base replicates 0–2 and replicate 0 from each of the remaining scenarios.
+
+The software is available under the MIT licence. The manuscript and figures use the Creative Commons Attribution 4.0 licence. All workloads, grid conditions and outcomes are simulated.
 
 ## References
 
@@ -203,9 +266,9 @@ ASHRAE (2014). *Guideline 14-2014: Measurement of Energy, Demand, and Water Savi
 
 Birge, J. R. and Louveaux, F. (2011). *Introduction to Stochastic Programming*, 2nd ed. New York: Springer.
 
-Bojinov, I., Simchi-Levi, D. and Zhao, J. (2023). Design and analysis of switchback experiments. *Management Science* 69(7), 3759–3777.
+Bojinov, I., Simchi-Levi, D. and Zhao, J. (2023). [Design and analysis of switchback experiments](https://arxiv.org/abs/2009.00148). *Management Science* 69(7), 3759–3777.
 
-Dodge, J. et al. (2022). Measuring the carbon intensity of AI in cloud instances. *Proceedings of the 2022 ACM Conference on Fairness, Accountability, and Transparency (FAccT)*.
+Dodge, J. et al. (2022). [Measuring the carbon intensity of AI in cloud instances](https://arxiv.org/abs/2206.05229). *Proceedings of the 2022 ACM Conference on Fairness, Accountability, and Transparency (FAccT)*.
 
 Hawkes, A. D. (2010). Estimating marginal CO₂ emissions rates for national electricity systems. *Energy Policy* 38(10), 5977–5987.
 
@@ -215,9 +278,9 @@ Künsch, H. R. (1989). The jackknife and the bootstrap for general stationary ob
 
 Liu, Z., Lin, M., Wierman, A., Low, S. H. and Andrew, L. L. H. (2011). Greening geographical load balancing. *Proceedings of ACM SIGMETRICS 2011*.
 
-Patterson, D. et al. (2021). Carbon emissions and large neural network training. arXiv:2104.10350.
+Patterson, D. et al. (2021). [Carbon emissions and large neural network training](https://arxiv.org/abs/2104.10350). arXiv:2104.10350.
 
-Radovanović, A. et al. (2023). Carbon-aware computing for datacenters. *IEEE Transactions on Power Systems* 38(2), 1270–1280.
+Radovanović, A. et al. (2023). [Carbon-aware computing for datacenters](https://doi.org/10.1109/TPWRS.2022.3173250). *IEEE Transactions on Power Systems* 38(2), 1270–1280.
 
 Rawlings, J. B., Mayne, D. Q. and Diehl, M. M. (2017). *Model Predictive Control: Theory, Computation, and Design*, 2nd ed. Madison: Nob Hill Publishing.
 
@@ -227,8 +290,8 @@ Siler-Evans, K., Azevedo, I. L. and Morgan, M. G. (2012). Marginal emissions fac
 
 Strubell, E., Ganesh, A. and McCallum, A. (2019). Energy and policy considerations for deep learning in NLP. *Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics*, 3645–3650.
 
-Sukprasert, T., Souza, A., Bashir, N., Irwin, D. and Shenoy, P. (2024). On the limitations of carbon-aware temporal and spatial workload shifting in the cloud. *Proceedings of the Nineteenth European Conference on Computer Systems (EuroSys '24)*.
+Sukprasert, T., Souza, A., Bashir, N., Irwin, D. and Shenoy, P. (2024). [On the limitations of carbon-aware temporal and spatial workload shifting in the cloud](https://noman-bashir.github.io/assets/pdf/EuroSys-2024-Limitations.pdf). *Proceedings of the Nineteenth European Conference on Computer Systems (EuroSys '24)*.
 
-Wiesner, P., Behnke, I., Scheinert, D., Gontarska, K. and Thamsen, L. (2021). Let's wait awhile: how temporal workload shifting can reduce carbon emissions in the cloud. *Proceedings of the 22nd International Middleware Conference (Middleware '21)*.
+Wiesner, P., Behnke, I., Scheinert, D., Gontarska, K. and Thamsen, L. (2021). [Let's wait awhile: how temporal workload shifting can reduce carbon emissions in the cloud](https://arxiv.org/abs/2110.13234). *Proceedings of the 22nd International Middleware Conference (Middleware '21)*.
 
-You, J., Chung, J.-W. and Chowdhury, M. (2023). Zeus: understanding and optimizing GPU energy consumption of DNN training. *20th USENIX Symposium on Networked Systems Design and Implementation (NSDI '23)*.
+You, J., Chung, J.-W. and Chowdhury, M. (2023). [Zeus: understanding and optimizing GPU energy consumption of DNN training](https://www.usenix.org/conference/nsdi23/presentation/you). *20th USENIX Symposium on Networked Systems Design and Implementation (NSDI '23)*.

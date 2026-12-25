@@ -80,10 +80,10 @@ def fig1_week(demo: dict, day0: int = 7, days: int = 7):
     axes[1].plot(h, p, color="#555555", lw=1.2)
     axes[1].set_ylabel("$/MWh")
     axes[1].set_title("Electricity price")
-    axes[1].set_ylim(0, np.quantile(p, 0.995) * 1.15)
+    axes[1].set_ylim(0, np.max(p) * 1.12)
     inf = np.array(w["infer"][sl])
-    for ax, ctrl, title in ((axes[2], "asap", "Status quo: every job at once, at full power"),
-                            (axes[3], "smpc", "Proposed: stochastic MPC moves work to cleaner hours and caps power")):
+    for ax, ctrl, title in ((axes[2], "asap", "Status quo at full power"),
+                            (axes[3], "smpc", "Stochastic MPC with flexible power caps")):
         g = np.array([w["runs"][ctrl]["gpus"][k][sl] for k in range(4)])
         ax.stackplot(h, inf, *g, colors=[INFER] + LEVEL_COLOURS, linewidth=0)
         k = w["runs"][ctrl]["kpi"]
@@ -111,7 +111,7 @@ def fig2_controllers(sc: pd.DataFrame):
     scen = [s for s in SCENARIOS if s in set(sc.scenario)]
     ctrls = [c for c in CONTROLLER_ORDER if c != "asap"]
     fig, axes = plt.subplots(2, len(scen), figsize=(12, 6.6), sharey=True)
-    fig.subplots_adjust(left=0.2, right=0.985, top=0.82, bottom=0.09, wspace=0.12, hspace=0.62)
+    fig.subplots_adjust(left=0.2, right=0.985, top=0.82, bottom=0.09, wspace=0.12, hspace=0.74)
     y = np.arange(len(ctrls))[::-1]
     for j, s in enumerate(scen):
         q = sc[sc.scenario == s].set_index("controller")
@@ -132,7 +132,7 @@ def fig2_controllers(sc: pd.DataFrame):
         ax.tick_params(axis="y", length=0)
     for i, text in enumerate(("Emissions per accelerator-hour of work", "Electricity cost per accelerator-hour of work")):
         box = axes[i, 0].get_position()
-        fig.text(0.012, box.y1 + 0.07, text, fontsize=11.5, fontweight="bold", color=INK, va="bottom")
+        fig.text(0.012, box.y1 + 0.06, text, fontsize=11.5, fontweight="bold", color=INK, va="bottom")
     fig.text(0.012, 0.985, "Change against the status quo over 28 days, by scenario (mean, 95% Monte Carlo interval)",
              ha="left", va="top", fontsize=10.5, color="#444444")
     save(fig, "fig2_controllers.png")
@@ -142,7 +142,7 @@ def fig3_verify(ver: pd.DataFrame, sd: pd.DataFrame):
     scen = [s for s in SCENARIOS if s in set(ver.scenario)]
     fig, axes = plt.subplots(1, len(scen), figsize=(12, 5.6), sharey=True, squeeze=False)
     axes = axes[0]
-    fig.subplots_adjust(left=0.16, right=0.945, top=0.86, bottom=0.12, wspace=0.22)
+    fig.subplots_adjust(left=0.16, right=0.985, top=0.86, bottom=0.12, wspace=0.08)
     y = np.arange(len(DESIGNS))[::-1]
     rng = np.random.default_rng(0)
     for ax, s in zip(axes, scen):
@@ -154,19 +154,19 @@ def fig3_verify(ver: pd.DataFrame, sd: pd.DataFrame):
             colr = "#D55E00" if d == "pod_split" else "#0072B2"
             ax.scatter(e, yy + rng.uniform(-0.22, 0.22, e.size), s=9, color=colr, alpha=0.45, lw=0)
             ax.plot([np.median(e)] * 2, [yy - 0.32, yy + 0.32], color=INK, lw=2)
-            ax.text(1.015, yy, f"{q.loc[d, 'coverage']:.0f}%", transform=ax.get_yaxis_transform(), ha="left",
+            ax.text(1.0, yy, f"{q.loc[d, 'coverage']:.0f}%", transform=ax.get_yaxis_transform(), ha="right",
                     va="center", fontsize=9.5, color=INK)
-        ax.text(1.015, y[0] + 0.62, "coverage", transform=ax.get_yaxis_transform(), ha="left", va="bottom",
+        ax.text(1.0, y[0] + 0.62, "coverage", transform=ax.get_yaxis_transform(), ha="right", va="bottom",
                 fontsize=9, color="#555555")
         truth = f"{q['truth'].mean():.1f}".replace("-", "\u2212")
         ax.set_title(f"{SCEN_SHORT[s]} (true change {truth}% on average)", fontsize=10.5)
         ax.set_xlabel("estimate minus true change (percentage points)")
-        lim = np.nanmax(np.abs(100 * (ver.estimate - ver.truth))) * 1.05     # every facility shown
-        ax.set_xlim(-lim, lim)
+        lim = np.nanmax(np.abs(100 * (ver.estimate - ver.truth))) * 1.06
+        ax.set_xlim(-lim, lim * 1.18)
     axes[0].set_yticks(y)
     axes[0].set_yticklabels([DSTYLE[d] for d in DESIGNS])
-    fig.suptitle("What six verification designs would report, against the truth (one dot per simulated facility; "
-                 "bar: median; right: 90% interval coverage)", x=0.012, ha="left", fontsize=11, fontweight="bold")
+    fig.suptitle("What six verification designs would report, against the truth (black bar marks the median, "
+                 "percentages show 90% interval coverage)", x=0.012, ha="left", fontsize=11, fontweight="bold")
     save(fig, "fig3_verify.png")
 
 
@@ -180,8 +180,11 @@ def fig4_carbon_price(cp: pd.DataFrame):
     ax.plot(m.cost_change, m.carbon_change, color="#D55E00", lw=1.4, zorder=1)
     ax.errorbar(m.cost_change, m.carbon_change, xerr=1.96 * se.cost_change, yerr=1.96 * se.carbon_change,
                 fmt="D", color="#D55E00", ms=7, capsize=0, lw=1.2)
-    for i, (p, r) in enumerate(m.iterrows()):
-        ax.annotate(f"\\${p}/t", (r.cost_change, r.carbon_change), xytext=(9, 4) if i % 2 == 0 else (9, -15),
+    positions = {0: (15, 4, "left"), 25: (18, -2, "left"), 50: (13, 5, "left"),
+                 100: (-7, -19, "right"), 200: (0, 18, "center"), 400: (22, -6, "left")}
+    for p, r in m.iterrows():
+        dx, dy, align = positions.get(p, (12, 6, "left"))
+        ax.annotate("$" + str(p) + "/t", (r.cost_change, r.carbon_change), xytext=(dx, dy), ha=align,
                     textcoords="offset points", fontsize=9.5, color=INK)
     ax.scatter([0], [0], marker="s", color=GREY, s=50, zorder=3)
     ax.annotate("status quo", (0, 0), xytext=(-8, -15), textcoords="offset points", fontsize=9.5, color="#555555",
@@ -190,7 +193,7 @@ def fig4_carbon_price(cp: pd.DataFrame):
     ax.set_xlabel("change in electricity cost per unit of work (%)")
     ax.set_ylabel("change in emissions per unit of work (%)")
     ax.set_title(f"Coal-margin grid: internal carbon price from \\$0 to \\${max(m.index)} per tonne "
-                 f"({cp.rep.nunique()} facilities)", fontsize=10.5)
+                 f"({cp.rep.nunique()} months)", fontsize=10.5)
     save(fig, "fig4_carbon_price.png")
 
 
