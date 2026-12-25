@@ -1,0 +1,41 @@
+{
+  "reps": {
+    "base": 100,
+    "coal": 100,
+    "busy": 100,
+    "tight": 100
+  },
+  "scenarios": [
+    "base",
+    "coal",
+    "busy",
+    "tight"
+  ],
+  "verified": [
+    "base",
+    "busy"
+  ],
+  "controllers": [
+    "asap",
+    "cap",
+    "threshold",
+    "mpc",
+    "smpc",
+    "oracle"
+  ],
+  "proposed": "smpc",
+  "designs": [
+    "before_after",
+    "baseline",
+    "switch_1d",
+    "switch_2d",
+    "switch_4d",
+    "pod_split"
+  ],
+  "seconds": 10062.8,
+  "workers": 11,
+  "python": "3.15.3",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "pandas": "3.1.2"
+}

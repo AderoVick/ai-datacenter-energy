@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dcflex"
+version = "1.0.0"
+description = "Carbon- and cost-aware control of AI data-centre workloads (job timing and accelerator power caps by stochastic model predictive control) and a simulation study of how to verify the savings"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Victor Odhiambo Adero" }]
+keywords = ["data centres", "AI compute", "carbon-aware computing", "demand flexibility", "model predictive control", "stochastic programming", "power capping", "measurement and verification", "switchback experiments", "causal inference"]
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "pandas>=2.1",
+  "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+site = ["markdown>=3.5", "pypdf>=4"]
+
+[project.urls]
+Homepage = "https://aderovick.github.io/ai-datacenter-energy/"
+Source = "https://github.com/AderoVick/ai-datacenter-energy"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

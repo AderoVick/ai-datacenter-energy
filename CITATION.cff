@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this software or its findings, please cite it as below."
+title: "Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings"
+authors:
+  - family-names: Adero
+    given-names: Victor Odhiambo
+version: 1.0.0
+date-released: 2026-12-25
+license: MIT
+repository-code: "https://github.com/AderoVick/ai-datacenter-energy"
+url: "https://aderovick.github.io/ai-datacenter-energy/"
+preferred-citation:
+  type: report
+  license: CC-BY-4.0
+  title: "Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings"
+  authors:
+    - family-names: Adero
+      given-names: Victor Odhiambo
+  year: 2026
+  institution:
+    name: "AderoVick working papers"
+  url: "https://aderovick.github.io/ai-datacenter-energy/paper.html"
+keywords:
+  - data centres
+  - AI compute
+  - carbon-aware computing
+  - demand flexibility
+  - power capping
+  - model predictive control
+  - stochastic programming
+  - measurement and verification
+  - switchback experiments
+  - Monte Carlo

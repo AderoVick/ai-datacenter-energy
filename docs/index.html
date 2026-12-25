@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Same work, less carbon: carbon-aware scheduling and power capping for AI training, and how to verify the savings | Victor Odhiambo Adero</title>
+  <meta name="description" content="Working paper and open-source toolkit by Victor Odhiambo Adero: stochastic model predictive control that times deferrable AI training jobs and caps accelerator power to cut emissions and electricity cost per unit of work without missing deadlines, and a randomised pod-split design that measures the saving honestly. Simulation study with a live demo in the browser.">
+  <meta name="author" content="Victor Odhiambo Adero">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://aderovick.github.io/ai-datacenter-energy/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="AderoVick">
+  <meta property="og:title" content="Same work, less carbon: carbon-aware control of AI training, and how to verify the savings">
+  <meta property="og:description" content="Timing deferrable AI training jobs and capping accelerator power with stochastic MPC cut emissions per unit of work by 12.1% and electricity cost by 14.0% in a simulated 1,000-accelerator facility, with no lost work; a randomised pod split measures the saving to within 0.6 points.">
+  <meta property="og:url" content="https://aderovick.github.io/ai-datacenter-energy/">
+  <meta property="og:image" content="https://aderovick.github.io/ai-datacenter-energy/figures/fig1_week.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="citation_title" content="Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings">
+  <meta name="citation_author" content="Adero, Victor Odhiambo">
+  <meta name="citation_publication_date" content="2026/12/25">
+  <meta name="citation_technical_report_institution" content="AderoVick working papers">
+  <meta name="citation_language" content="en">
+  <meta name="citation_abstract_html_url" content="https://aderovick.github.io/ai-datacenter-energy/">
+  <meta name="citation_fulltext_html_url" content="https://aderovick.github.io/ai-datacenter-energy/paper.html">
+  <meta name="citation_pdf_url" content="https://aderovick.github.io/ai-datacenter-energy/paper.pdf">
+  <link rel="icon" href="https://aderovick.github.io/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "ScholarlyArticle",
+        "@id": "https://aderovick.github.io/ai-datacenter-energy/#paper",
+        "headline": "Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings",
+        "author": {"@type": "Person", "@id": "https://aderovick.github.io/portfolio/#victor", "name": "Victor Odhiambo Adero", "url": "https://aderovick.github.io/portfolio/"},
+        "datePublished": "2026-12-25",
+        "url": "https://aderovick.github.io/ai-datacenter-energy/",
+        "image": "https://aderovick.github.io/ai-datacenter-energy/figures/fig1_week.png",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "keywords": ["data centres", "AI compute", "carbon-aware computing", "demand response", "power capping", "model predictive control", "stochastic programming", "marginal emissions", "measurement and verification", "switchback experiments", "randomised experiments", "interference"],
+        "isBasedOn": {"@id": "https://aderovick.github.io/ai-datacenter-energy/#code"},
+        "encoding": [
+          {"@type": "MediaObject", "contentUrl": "https://aderovick.github.io/ai-datacenter-energy/paper.html", "encodingFormat": "text/html"},
+          {"@type": "MediaObject", "contentUrl": "https://aderovick.github.io/ai-datacenter-energy/paper.pdf", "encodingFormat": "application/pdf"}
+        ],
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://aderovick.github.io/ai-datacenter-energy/#code",
+        "name": "dcflex",
+        "codeRepository": "https://github.com/AderoVick/ai-datacenter-energy",
+        "programmingLanguage": ["Python", "JavaScript"],
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {"@id": "https://aderovick.github.io/portfolio/#victor"}
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<nav class="top" aria-label="Site">
+  <div class="wide">
+    <a href="https://aderovick.github.io/">AderoVick · Victor Odhiambo Adero</a>
+    <div class="links"><a href="paper.html">Paper</a><a href="paper.pdf">PDF</a><a href="#demo">Demo</a><a href="#results">Results</a><a href="brief.html">For operators and investors</a><a href="https://github.com/AderoVick/ai-datacenter-energy">Code</a><a href="https://aderovick.github.io/research/">All research</a></div>
+  </div>
+</nav>
+
+<main>
+  <header class="paper wrap">
+    <div class="kicker">Working paper · December 2026</div>
+    <h1>Same work, less carbon: timing AI training and capping accelerator power, and proving the saving</h1>
+    <div class="meta"><strong><a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a></strong> · independent statistician, Nanyuki, Kenya</div>
+    <div class="actions">
+      <a class="btn primary" href="paper.html">Read the paper</a>
+      <a class="btn" href="paper.pdf">Download PDF</a>
+      <a class="btn" href="#demo">Replay a facility in your browser</a>
+      <a class="btn" href="https://github.com/AderoVick/ai-datacenter-energy">Code and results on GitHub</a>
+      <a class="btn" href="brief.html">Brief for operators and investors</a>
+    </div>
+  </header>
+
+  <section class="wrap">
+    <div class="abstract">
+      <p><strong>The question.</strong> Many AI training jobs can wait a few hours, and an accelerator under a power cap does most of its work for much less energy. The grid's marginal emissions and its price swing from hour to hour. How much carbon and money can a facility save by choosing when, and at what power, to run its training, without missing deadlines? And how would an operator show a buyer, a lender or a regulator that the saving is real?</p>
+<p><strong>What I did.</strong> I simulated a 1,000-accelerator facility (training jobs with deadlines, inference that cannot wait, cooling that depends on the weather, a hard grid connection limit) on a gas-margin and a coal-margin grid, and ran it six ways. The proposed controller solves, every hour, a two-stage stochastic linear program over the next four days: twelve scenarios of the grid, the weather and job arrivals, resampled from the facility's own recent forecast errors and arrivals, share one decision for the coming hour. Every simulated month ran under every controller on the same jobs, weather and grid, so the true saving is known. I then tested six ways to measure that saving from a single run, as an operator would have to.</p>
+<p><strong>What I found.</strong> In the base scenario the proposed controller cut emissions per accelerator-hour of work by 12.1% and electricity cost by 14.0%, with no job late, which is 96% of the cut perfect foresight would make. A simpler controller that plans on point forecasts did as well when the cluster had room to spare (−12.2%) but less well when it was busy (−9.2% against −11.2%, with 1.37% of jobs late against none). Measuring the saving is the harder problem. The regression energy baseline that efficiency savings are usually verified with was off by +6.5 points on average, because it sees energy but not timing; one-day switchbacks were off by +4.4. Splitting the cluster into two pods and randomising jobs between them was off by −0.1 points, and its 90% intervals contained the true saving 99% of the time (91% in a busy cluster).</p>
+
+    </div>
+
+    <div class="tiles" aria-label="Key numbers">
+      <div class="tile"><strong>−12.1%</strong><span>emissions per accelerator-hour of work under the proposed controller, base scenario, with no training job late</span></div>
+      <div class="tile"><strong>−14.0%</strong><span>electricity cost per accelerator-hour of work, same facility, same jobs, same month</span></div>
+      <div class="tile"><strong>0.6 vs 6.8</strong><span>points of error in the measured saving: a randomised pod split, against the regression energy baseline that savings are usually verified with</span></div>
+    </div>
+    <p class="sans" style="color:var(--ink-2);font-size:.86rem">All numbers: 400 simulated 28-day months of a 1,000-accelerator facility (100 gas grid, cluster 68% loaded, 100 coal at the margin: cheap hours are dirty, 100 cluster 84% loaded, 100 deadlines 60% tighter), each run under every controller on the same jobs, weather and grid. Every figure and table is regenerated by <code>experiments/run_study.py</code>. The facility, the grids and the jobs are simulated; no real operator's or grid's data is used.</p>
+
+    <h2>The problem: the same job emits more at some hours than others, and savings claims are hard to check</h2>
+    <p>A training job that finishes by its deadline does the same work whenever it runs. The electricity it uses does not cost the same, or emit the same, at every hour: the last power plant switched on to meet an extra megawatt-hour (the <em>marginal</em> generator) is a gas peaker at the evening peak and nothing at all on a sunny, windy afternoon, when renewables would otherwise be curtailed. In the simulated base grid the marginal intensity averaged 343 kg of CO₂ per MWh but ranged, within a single week, from 1 to 687.</p>
+<p>An operator has two levers. <strong>Timing:</strong> hold a job with slack until a cleaner, cheaper hour. <strong>Power:</strong> cap the accelerators: at 60% of full power a simulated accelerator does about 79% of its full-power work, so a capped hour does more work per kilowatt-hour, if there is time to spare. Both levers cost slack, and slack is uncertain: tomorrow's wind, tomorrow's jobs and tomorrow's inference load are forecasts. A controller that trusts its forecasts too much leaves jobs late when they are wrong.</p>
+<p>The second problem is proof. A facility runs one controller at a time; the counterfactual month under the old one is never observed. The usual tools of energy-savings verification compare a period before with a period after, or a regression baseline fitted before the change, and they were built for buildings whose energy use responds to the weather, not for a controller whose whole effect is to move load in time.</p>
+
+    <figure class="figure">
+      <img src="figures/fig1_week.png" alt="Four stacked panels over one simulated week. Top: the grid's marginal carbon intensity sits near 400 kg of CO2 per megawatt-hour, with gas at the margin, for most of the week; it peaks at up to 687 in the evenings and falls as low as 1 around some middays and for much of Sunday. Second: the electricity price follows it. Third: under the status quo the cluster runs every training job as soon as it arrives, at full power, so most work happens in working hours. Bottom: the proposed controller runs most training at a 60% power cap, pauses it through the evening peaks and runs at full power when the grid is nearly carbon-free. Over 28 days this facility emits 414 kg of CO2 per 1000 accelerator-hours of work under the status quo and 355 kg under the proposed controller." width="1920" height="1504">
+      <figcaption><b>Figure 1.</b> One simulated week of the base scenario (replicate 0). Top two panels: the grid's marginal carbon intensity and price. Bottom two: accelerators in use, by power level, under the status quo and under the proposed controller, on the same jobs, weather and grid. Grey: inference, which is never deferred.</figcaption>
+    </figure>
+  </section>
+
+  <section class="demo-wide" id="demo">
+    <div class="wrap" style="width:100%;max-width:none">
+      <h2>Try it: replay a simulated facility hour by hour</h2>
+      <p>The study's simulated facilities, replayed from the hour-by-hour output of the simulation: pick a facility and two controllers to compare on the same jobs, weather and grid. Your browser recomputes the 28-day totals from the hourly data to check them against the study's.</p>
+    </div>
+    <div class="demo">
+      <p class="status">Loading…</p>
+
+      <div class="tool" id="tool-week" hidden>
+        <h3>1. A week in one facility</h3>
+        <div class="row">
+          <label class="wide-label">Facility <select id="wk-world"></select></label>
+          <label>Compare <select id="wk-a"></select></label>
+          <label>with <select id="wk-b"></select></label>
+          <label class="narrow">Top panel <select id="wk-top"><option value="carbon" selected>Carbon</option><option value="price">Price</option><option value="temp">Temperature</option></select></label>
+        </div>
+        <div class="row" style="margin-top:.6rem"><label class="wide-label">Week <output id="wk-week-out">2 (days 8 to 14)</output> <input id="wk-week" type="range" min="1" max="4" step="1" value="2"></label></div>
+        <div class="chart-wrap scroll">
+          <svg id="wk-chart" viewBox="0 0 960 560" role="img" aria-label="Three stacked charts over the chosen week: the grid's hourly marginal carbon intensity (or price, or temperature), then the accelerators in use by power level under each of the two controllers. The totals are in the table below."></svg>
+          <div class="tip" id="wk-tip" role="tooltip"></div>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><i class="sq inf"></i>Inference (never deferred)</span>
+          <span><i class="sq lv0"></i>Training at 60% power</span>
+          <span><i class="sq lv1"></i>70%</span>
+          <span><i class="sq lv2"></i>85%</span>
+          <span><i class="sq lv3"></i>100%</span>
+        </div>
+        <div class="table-scroll" id="wk-table" aria-live="polite"></div>
+        <p class="note" id="check"></p>
+      </div>
+
+      <div class="tool" id="tool-verify" hidden>
+        <h3>2. Measure the saving as an operator would</h3>
+        <p>In a real facility only one controller can run at a time, so the saving has to be estimated. Here is what six verification designs would have reported for the proposed controller in the chosen facility, against the true saving, known here because the simulation ran the same month twice.</p>
+        <div class="row"><label class="wide-label">Facility <select id="vf-world"></select></label></div>
+        <div class="forest" id="vf-forest"></div>
+        <div class="forest-key" aria-hidden="true"><span><i style="background:var(--ink)"></i>true change</span><span><i style="background:var(--accent)"></i>estimate and 90% interval</span><span><i style="background:var(--miss)"></i>interval misses the truth</span></div>
+        <h4>Over the whole study</h4>
+        <div class="row"><label>Scenario <select id="vf-scenario"></select></label></div>
+        <div class="table-scroll" id="vf-table" aria-live="polite"></div>
+        <div class="forest" id="vf-strip"></div>
+        <p class="note" id="vf-note"></p>
+      </div>
+
+      <div class="tool" id="tool-calc" hidden>
+        <h3>3. What the simulated savings would mean at another scale (illustration)</h3>
+        <p>This multiplies your inputs by the relative changes the study measured. It is an illustration, not a forecast for any real facility: the saving depends on how much the grid's carbon intensity swings from hour to hour, how much of the work can wait, and how the hardware responds to a power cap.</p>
+        <div class="row">
+          <label>Closest simulated situation <select id="cc-scenario"></select></label>
+          <label>Controller <select id="cc-ctrl"></select></label>
+          <label class="narrow">Average facility power, MW <input id="cc-mw" type="number" min="0.1" max="5000" step="0.1" value="10"></label>
+          <label class="narrow">Grid emissions, kg CO₂/MWh <input id="cc-ef" type="number" min="0" max="2000" step="1"></label>
+          <label class="narrow">Electricity price, $/MWh <input id="cc-price" type="number" min="0" max="2000" step="1"></label>
+        </div>
+        <div class="stats" id="cc-stats" aria-live="polite"></div>
+        <p class="note" id="cc-note"></p>
+      </div>
+
+      <div class="tool" id="tool-study" hidden>
+        <h3>4. The whole study</h3>
+        <p>Every controller in every scenario, against the status quo on the same simulated month.</p>
+        <div class="row"><label>Scenario <select id="st-scenario"></select></label></div>
+        <div class="table-scroll" id="st-table" aria-live="polite"></div>
+        <p class="note" id="st-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="results">
+    <h2>Results</h2>
+    <p>Each scenario has 100 simulated facilities, each run for 28 days under every controller on the same jobs, weather and grid. The base scenario has a gas-margin grid with strong solar and wind, a cluster about two-thirds busy and deadlines between 3 and 72 hours after submission. The other three change one thing each: coal at the margin of the grid (so the cheapest hours are often the dirtiest), a busier cluster, and deadlines cut to 40% of their base slack.</p>
+<p>Three things stand out. First, most of the saving needs forecasts: a fixed power cap alone cut emissions per unit of work by 5.3%, a rule that runs flexible work only in the cleanest 40% of the coming day's hours by 7.3%, and the two predictive controllers by 12.2% and 12.1%. Second, planning for uncertainty pays when the cluster is busy: there the point-forecast controller cut emissions by 9.2% and left 1.37% of jobs late, while the stochastic one cut 11.2% and left none late. In the base scenario the two were level, and with tight deadlines the point-forecast controller was slightly ahead (−9.7% against −9.2%). Third, on the coal grid, where cheap power is dirty, the carbon threshold rule cut emissions but raised the electricity bill (+3.0%); the proposed controller, which prices carbon at $100 per tonne inside its objective, cut both (−12.1% emissions, −6.3% cost).</p>
+
+    <div class="table-scroll"><table><thead><tr><th rowspan="2">Controller</th><th colspan="4" class="num" style="text-align:center">Change in emissions / cost per unit of work</th><th colspan="3" class="num" style="text-align:center">Base scenario</th></tr><tr><th class="num">Base</th><th class="num">Coal margin</th><th class="num">Busy cluster</th><th class="num">Tight deadlines</th><th class="num">Energy per unit of work</th><th class="num">Jobs late</th><th class="num">Share of the perfect-foresight saving</th></tr></thead><tbody><tr><th scope="row">Fixed 70% power cap</th><td class="num">−5.3% / −5.3%</td><td class="num">−5.3% / −5.3%</td><td class="num">−6.5% / −6.8%</td><td class="num">−4.9% / −4.9%</td><td class="num">−5.4%</td><td class="num">0.00%</td><td class="num">43%</td></tr><tr><th scope="row">Carbon threshold rule</th><td class="num">−7.3% / −9.0%</td><td class="num">−8.2% / +3.0%</td><td class="num">−3.4% / −4.3%</td><td class="num">−4.1% / −5.2%</td><td class="num">0.0%</td><td class="num">0.00%</td><td class="num">57%</td></tr><tr><th scope="row">Model predictive control, point forecasts</th><td class="num">−12.2% / −13.8%</td><td class="num">−11.2% / −5.6%</td><td class="num">−9.2% / −10.7%</td><td class="num">−9.7% / −11.1%</td><td class="num">−4.2%</td><td class="num">0.00%</td><td class="num">96%</td></tr><tr class="hl"><th scope="row">Proposed: stochastic model predictive control</th><td class="num">−12.1% / −14.0%</td><td class="num">−12.1% / −6.3%</td><td class="num">−11.2% / −12.9%</td><td class="num">−9.2% / −10.8%</td><td class="num">−4.9%</td><td class="num">0.00%</td><td class="num">96%</td></tr><tr class="bench"><th scope="row">Perfect foresight (a bound, not a controller)</th><td class="num">−12.7% / −14.8%</td><td class="num">−13.2% / −6.0%</td><td class="num">−11.7% / −13.7%</td><td class="num">−9.6% / −11.4%</td><td class="num">−4.7%</td><td class="num">0.00%</td><td class="num">–</td></tr></tbody></table></div><p class="sans" style="color:var(--ink-2);font-size:.84rem">Mean change against the status quo on the same simulated month (same jobs, weather and grid), per accelerator-hour of useful work (training plus inference), over 28 days. Status quo jobs late in the base scenario: 0.00%. Monte Carlo standard errors are in the paper (all below 0.2 points).</p>
+    <figure class="figure">
+      <img src="figures/fig2_controllers.png" alt="Dot plots of the change in emissions and in electricity cost per unit of work for five controllers in four scenarios, against the status quo. The values are in the table above and in Table 3 of the paper." width="1920" height="1056" loading="lazy">
+      <figcaption><b>Figure 2.</b> Mean change against the status quo over each scenario's simulated facilities, per accelerator-hour of useful work, with 95% Monte Carlo intervals (often smaller than the marker).</figcaption>
+    </figure>
+    <div class="table-scroll"><table><thead><tr><th rowspan="2">Verification design</th><th colspan="3" class="num" style="text-align:center">Base: true change −12.1%</th><th colspan="3" class="num" style="text-align:center">Busy cluster: true change −11.2%</th></tr><tr><th class="num">Mean error</th><th class="num">RMSE</th><th class="num">90% coverage</th><th class="num">Mean error</th><th class="num">RMSE</th><th class="num">90% coverage</th></tr></thead><tbody><tr><th scope="row">Before-after (14 + 14 days)</th><td class="num">+1.2</td><td class="num">2.9</td><td class="num">67%</td><td class="num">+1.3</td><td class="num">2.4</td><td class="num">53%</td></tr><tr><th scope="row">Regression energy baseline</th><td class="num">+6.5</td><td class="num">6.8</td><td class="num">2%</td><td class="num">+4.3</td><td class="num">4.6</td><td class="num">8%</td></tr><tr><th scope="row">Switchback, 1-day blocks</th><td class="num">+4.4</td><td class="num">4.9</td><td class="num">34%</td><td class="num">+2.4</td><td class="num">2.8</td><td class="num">41%</td></tr><tr><th scope="row">Switchback, 2-day blocks, 1-day washout</th><td class="num">+1.5</td><td class="num">2.8</td><td class="num">80%</td><td class="num">+1.6</td><td class="num">2.3</td><td class="num">74%</td></tr><tr><th scope="row">Switchback, 4-day blocks, 2-day washout</th><td class="num">+1.1</td><td class="num">3.1</td><td class="num">81%</td><td class="num">+1.4</td><td class="num">2.6</td><td class="num">65%</td></tr><tr class="hl"><th scope="row">Proposed: two pods, jobs randomised</th><td class="num">−0.1</td><td class="num">0.6</td><td class="num">99%</td><td class="num">+0.6</td><td class="num">0.8</td><td class="num">91%</td></tr></tbody></table></div><p class="sans" style="color:var(--ink-2);font-size:.84rem">What each design would report as the proposed controller's change in emissions per unit of work, against the true change from running the same month twice. Errors in percentage points; coverage: share of 90% intervals that contain the true change.</p>
+    <figure class="figure">
+      <img src="figures/fig3_verify.png" alt="Strip plots of the error of six verification designs, one dot per simulated facility. The regression energy baseline sits far from zero, the one-day switchback is biased towards zero, and the pod split is centred on zero with the narrowest spread. Interval coverage is printed at the right of each row." width="1920" height="896" loading="lazy">
+      <figcaption><b>Figure 3.</b> Estimated minus true change in emissions per unit of work under the proposed controller, in percentage points, for every simulated facility in which the designs were run. Black bar: median. Right: share of 90% intervals that contain the true change.</figcaption>
+    </figure>
+    <figure class="figure">
+      <img src="figures/fig4_carbon_price.png" alt="A curve of emissions change against cost change for the proposed controller at internal carbon prices from 0 to 400 dollars per tonne on the coal-margin grid. Higher carbon prices cut more emissions at a smaller cost saving." width="1360" height="896" loading="lazy">
+      <figcaption><b>Figure 4.</b> The trade-off on the grid where cheap power is dirty: the proposed controller with internal carbon prices from $0 to $400 per tonne of CO₂, 30 simulated facilities.</figcaption>
+    </figure>
+
+    <h2>Recommendations</h2>
+    <ol class="recs">
+  <li><strong>Give every training job a deadline, and use it.</strong> The controller needs to know how long each job may wait; a scheduler that only knows "now" cannot move any work. A submission field and a default slack per queue are enough to start.</li>
+  <li><strong>Combine timing with power caps.</strong> Neither lever alone captured most of the saving in the simulation: the fixed cap gave −5.3% and the threshold rule −7.3%, against −12.1% for the controller that chose both every hour.</li>
+  <li><strong>Plan on scenarios, not a single forecast, when the cluster is busy.</strong> With spare capacity, point forecasts were as good (slightly better with tight deadlines) and far cheaper to solve (12 s against 93 s of computing for a simulated month). In the busy cluster, the stochastic program saved more (−11.2% against −9.2%) and kept deadlines that the point-forecast plan missed.</li>
+  <li><strong>Price carbon inside the objective.</strong> Where cheap and clean hours disagree, an internal carbon price sets the trade-off explicitly; Figure 4 shows what each price buys on the coal grid.</li>
+  <li><strong>Verify with a randomised pod split, not a regression baseline.</strong> Split the cluster into two pods of equal size, send each submitted job to one at random, run the new controller on one pod for a month and report the difference with a block-bootstrap interval. The regression baselines used for energy-efficiency projects measure energy saved, not emissions moved in time, and in the simulation they missed more than half of the saving (−5.7% reported against a true −12.1%).</li>
+  <li><strong>If the cluster cannot be split, use long switchback blocks with a washout.</strong> Alternating controllers day by day biases the estimate towards zero, because work deferred on one day runs on the next; blocks of two or four days with the first half of each discarded cut the bias from +4.4 to +1.1 points, though their intervals still contained the truth less often than they should (81% for four-day blocks).</li>
+</ol>
+
+
+    <div class="cta">
+      <p><strong>Running AI compute, a grid flexibility programme or a fund that backs either?</strong> The controller and the verification toolkit are open source. The short version for operators, grid partners and investors is in the <a href="brief.html">brief</a>. To discuss a pilot on a real cluster, <a href="https://aderovick.github.io/#contact">get in touch</a>.</p>
+    </div>
+
+    <h2>Method in brief</h2>
+    <p><strong>The facility.</strong> 1,000 accelerators drawing 0.70 kW each at full power plus 0.25 kW of server overhead (0.10 kW when idle), four power levels (60, 70, 85 and 100%) with throughput proportional to power to the 0.45, a cooling overhead that rises with outside temperature above 16 °C, and a 1,150 kW grid connection. Inference takes about 30% of the accelerators, follows the working day and is never deferred. Training jobs arrive as a Poisson process that also follows the working week, with lognormal sizes, a fixed parallelism of 8 to 64 accelerators and a deadline 3 to 72 hours after submission plus their run time.</p>
+<p><strong>The grid.</strong> Demand, solar and wind are simulated hour by hour; the residual demand they leave sets the marginal generator on a merit order (clean surplus, then gas or coal, then peakers), which sets the marginal emissions and the price. An hour-to-hour surprise that no forecast can see is added to the residual. The facility's forecasts of residual demand, temperature and inference load have errors that grow with the lead time, like real day-ahead forecasts.</p>
+<p><strong>The proposed controller.</strong> Every hour it solves a two-stage stochastic linear program over the next 96 hours (hourly for 12 hours, then in coarser periods): for each of twelve scenarios, built by adding forecast-error paths and job-arrival patterns resampled from the facility's own last week to the current forecast, choose accelerators at each power level and each period to minimise expected cost plus $100 per tonne of CO₂, subject to every job's cumulative deadline, the accelerators free after inference and the grid connection. The twelve scenarios must agree on the first hour, which is the decision implemented. A dispatcher then assigns accelerators to jobs, least slack first, and a guard runs any job about to miss its deadline at full power.</p>
+<p><strong>The comparisons.</strong> The status quo runs every job at once at full power; a fixed 70% cap; a carbon threshold rule; the same linear program on point forecasts (deterministic MPC); and the plan with perfect foresight of the grid, weather and jobs, a bound no controller can reach.</p>
+<p><strong>Verification.</strong> The target is the change in emissions per accelerator-hour of useful work over the month. Six designs estimate it from one run: before–after (14 days each); a regression energy baseline fitted on the first half; switchbacks with one-, two- and four-day blocks (the longer two with a washout); and a pod split, in which half the cluster runs each controller and every job is assigned to a pod at random. Intervals are 90% block-bootstrap intervals.</p>
+
+
+    <h2>Reproduce</h2>
+<pre><code>git clone https://github.com/AderoVick/ai-datacenter-energy
+cd ai-datacenter-energy
+pip install -e ".[test]"
+pytest
+python experiments/run_study.py --workers 8
+python experiments/carbon_price.py --workers 8
+python experiments/summarize.py
+python experiments/export_demo.py
+python experiments/make_figures.py</code></pre>
+
+    <h2>Cite</h2>
+<pre><code>@techreport{adero2026dcflex,
+  author      = {Adero, Victor Odhiambo},
+  title       = {Same work, less carbon: stochastic control of AI
+                 training jobs and accelerator power caps, and how
+                 to verify the savings},
+  institution = {AderoVick working papers},
+  year        = {2026},
+  url         = {https://aderovick.github.io/ai-datacenter-energy/}
+}</code></pre>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    © 2026 <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>. Text CC BY 4.0, code MIT. · <a href="https://github.com/AderoVick/ai-datacenter-energy">Source</a> · <a href="https://www.linkedin.com/in/victor-odhiambo-b35946183">LinkedIn</a> · <a href="https://www.researchgate.net/profile/Victor-Odhiambo-Adero">ResearchGate</a>
+  </div>
+</footer>
+<script src="assets/demo.js"></script>
+</body>
+</html>

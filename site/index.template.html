@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Same work, less carbon: carbon-aware scheduling and power capping for AI training, and how to verify the savings | Victor Odhiambo Adero</title>
+  <meta name="description" content="Working paper and open-source toolkit by Victor Odhiambo Adero: stochastic model predictive control that times deferrable AI training jobs and caps accelerator power to cut emissions and electricity cost per unit of work without missing deadlines, and a randomised pod-split design that measures the saving honestly. Simulation study with a live demo in the browser.">
+  <meta name="author" content="Victor Odhiambo Adero">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="{{base_url}}">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="AderoVick">
+  <meta property="og:title" content="Same work, less carbon: carbon-aware control of AI training, and how to verify the savings">
+  <meta property="og:description" content="{{og_description}}">
+  <meta property="og:url" content="{{base_url}}">
+  <meta property="og:image" content="{{base_url}}figures/fig1_week.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="citation_title" content="{{paper_title}}">
+  <meta name="citation_author" content="Adero, Victor Odhiambo">
+  <meta name="citation_publication_date" content="{{date_slash}}">
+  <meta name="citation_technical_report_institution" content="AderoVick working papers">
+  <meta name="citation_language" content="en">
+  <meta name="citation_abstract_html_url" content="{{base_url}}">
+  <meta name="citation_fulltext_html_url" content="{{base_url}}paper.html">
+  <meta name="citation_pdf_url" content="{{base_url}}paper.pdf">
+  <link rel="icon" href="https://aderovick.github.io/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "ScholarlyArticle",
+        "@id": "{{base_url}}#paper",
+        "headline": "{{paper_title}}",
+        "author": {"@type": "Person", "@id": "https://aderovick.github.io/portfolio/#victor", "name": "Victor Odhiambo Adero", "url": "https://aderovick.github.io/portfolio/"},
+        "datePublished": "{{date_iso}}",
+        "url": "{{base_url}}",
+        "image": "{{base_url}}figures/fig1_week.png",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "keywords": ["data centres", "AI compute", "carbon-aware computing", "demand response", "power capping", "model predictive control", "stochastic programming", "marginal emissions", "measurement and verification", "switchback experiments", "randomised experiments", "interference"],
+        "isBasedOn": {"@id": "{{base_url}}#code"},
+        "encoding": [
+          {"@type": "MediaObject", "contentUrl": "{{base_url}}paper.html", "encodingFormat": "text/html"},
+          {"@type": "MediaObject", "contentUrl": "{{base_url}}paper.pdf", "encodingFormat": "application/pdf"}
+        ],
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "{{base_url}}#code",
+        "name": "dcflex",
+        "codeRepository": "{{repo_url}}",
+        "programmingLanguage": ["Python", "JavaScript"],
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {"@id": "https://aderovick.github.io/portfolio/#victor"}
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<nav class="top" aria-label="Site">
+  <div class="wide">
+    <a href="https://aderovick.github.io/">AderoVick · Victor Odhiambo Adero</a>
+    <div class="links"><a href="paper.html">Paper</a><a href="paper.pdf">PDF</a><a href="#demo">Demo</a><a href="#results">Results</a><a href="brief.html">For operators and investors</a><a href="{{repo_url}}">Code</a><a href="https://aderovick.github.io/research/">All research</a></div>
+  </div>
+</nav>
+
+<main>
+  <header class="paper wrap">
+    <div class="kicker">Working paper · {{date_text}}</div>
+    <h1>Same work, less carbon: timing AI training and capping accelerator power, and proving the saving</h1>
+    <div class="meta"><strong><a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a></strong> · independent statistician, Nanyuki, Kenya</div>
+    <div class="actions">
+      <a class="btn primary" href="paper.html">Read the paper</a>
+      <a class="btn" href="paper.pdf">Download PDF</a>
+      <a class="btn" href="#demo">Replay a facility in your browser</a>
+      <a class="btn" href="{{repo_url}}">Code and results on GitHub</a>
+      <a class="btn" href="brief.html">Brief for operators and investors</a>
+    </div>
+  </header>
+
+  <section class="wrap">
+    <div class="abstract">
+      {{summary_html}}
+    </div>
+
+    <div class="tiles" aria-label="Key numbers">
+      <div class="tile"><strong>{{tile_1}}</strong><span>{{tile_1_text}}</span></div>
+      <div class="tile"><strong>{{tile_2}}</strong><span>{{tile_2_text}}</span></div>
+      <div class="tile"><strong>{{tile_3}}</strong><span>{{tile_3_text}}</span></div>
+    </div>
+    <p class="sans" style="color:var(--ink-2);font-size:.86rem">All numbers: {{reps_text}}. Every figure and table is regenerated by <code>experiments/run_study.py</code>. The facility, the grids and the jobs are simulated; no real operator's or grid's data is used.</p>
+
+    <h2>The problem: the same job emits more at some hours than others, and savings claims are hard to check</h2>
+    {{anatomy_html}}
+    <figure class="figure">
+      <img src="figures/fig1_week.png" alt="Four stacked panels over one simulated week. Top: the grid's marginal carbon intensity sits near 400 kg of CO2 per megawatt-hour, with gas at the margin, for most of the week; it peaks at up to {{week_cmax}} in the evenings and falls as low as {{week_cmin}} around some middays and for much of Sunday. Second: the electricity price follows it. Third: under the status quo the cluster runs every training job as soon as it arrives, at full power, so most work happens in working hours. Bottom: the proposed controller runs most training at a 60% power cap, pauses it through the evening peaks and runs at full power when the grid is nearly carbon-free. Over 28 days this facility emits {{week_int_asap}} kg of CO2 per 1000 accelerator-hours of work under the status quo and {{week_int_smpc}} kg under the proposed controller." width="1920" height="1504">
+      <figcaption><b>Figure 1.</b> One simulated week of the base scenario (replicate 0). Top two panels: the grid's marginal carbon intensity and price. Bottom two: accelerators in use, by power level, under the status quo and under the proposed controller, on the same jobs, weather and grid. Grey: inference, which is never deferred.</figcaption>
+    </figure>
+  </section>
+
+  <section class="demo-wide" id="demo">
+    <div class="wrap" style="width:100%;max-width:none">
+      <h2>Try it: replay a simulated facility hour by hour</h2>
+      <p>The study's simulated facilities, replayed from the hour-by-hour output of the simulation: pick a facility and two controllers to compare on the same jobs, weather and grid. Your browser recomputes the 28-day totals from the hourly data to check them against the study's.</p>
+    </div>
+    <div class="demo">
+      <p class="status">Loading…</p>
+
+      <div class="tool" id="tool-week" hidden>
+        <h3>1. A week in one facility</h3>
+        <div class="row">
+          <label class="wide-label">Facility <select id="wk-world"></select></label>
+          <label>Compare <select id="wk-a"></select></label>
+          <label>with <select id="wk-b"></select></label>
+          <label class="narrow">Top panel <select id="wk-top"><option value="carbon" selected>Carbon</option><option value="price">Price</option><option value="temp">Temperature</option></select></label>
+        </div>
+        <div class="row" style="margin-top:.6rem"><label class="wide-label">Week <output id="wk-week-out">2 (days 8 to 14)</output> <input id="wk-week" type="range" min="1" max="4" step="1" value="2"></label></div>
+        <div class="chart-wrap scroll">
+          <svg id="wk-chart" viewBox="0 0 960 560" role="img" aria-label="Three stacked charts over the chosen week: the grid's hourly marginal carbon intensity (or price, or temperature), then the accelerators in use by power level under each of the two controllers. The totals are in the table below."></svg>
+          <div class="tip" id="wk-tip" role="tooltip"></div>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><i class="sq inf"></i>Inference (never deferred)</span>
+          <span><i class="sq lv0"></i>Training at 60% power</span>
+          <span><i class="sq lv1"></i>70%</span>
+          <span><i class="sq lv2"></i>85%</span>
+          <span><i class="sq lv3"></i>100%</span>
+        </div>
+        <div class="table-scroll" id="wk-table" aria-live="polite"></div>
+        <p class="note" id="check"></p>
+      </div>
+
+      <div class="tool" id="tool-verify" hidden>
+        <h3>2. Measure the saving as an operator would</h3>
+        <p>In a real facility only one controller can run at a time, so the saving has to be estimated. Here is what six verification designs would have reported for the proposed controller in the chosen facility, against the true saving, known here because the simulation ran the same month twice.</p>
+        <div class="row"><label class="wide-label">Facility <select id="vf-world"></select></label></div>
+        <div class="forest" id="vf-forest"></div>
+        <div class="forest-key" aria-hidden="true"><span><i style="background:var(--ink)"></i>true change</span><span><i style="background:var(--accent)"></i>estimate and 90% interval</span><span><i style="background:var(--miss)"></i>interval misses the truth</span></div>
+        <h4>Over the whole study</h4>
+        <div class="row"><label>Scenario <select id="vf-scenario"></select></label></div>
+        <div class="table-scroll" id="vf-table" aria-live="polite"></div>
+        <div class="forest" id="vf-strip"></div>
+        <p class="note" id="vf-note"></p>
+      </div>
+
+      <div class="tool" id="tool-calc" hidden>
+        <h3>3. What the simulated savings would mean at another scale (illustration)</h3>
+        <p>This multiplies your inputs by the relative changes the study measured. It is an illustration, not a forecast for any real facility: the saving depends on how much the grid's carbon intensity swings from hour to hour, how much of the work can wait, and how the hardware responds to a power cap.</p>
+        <div class="row">
+          <label>Closest simulated situation <select id="cc-scenario"></select></label>
+          <label>Controller <select id="cc-ctrl"></select></label>
+          <label class="narrow">Average facility power, MW <input id="cc-mw" type="number" min="0.1" max="5000" step="0.1" value="10"></label>
+          <label class="narrow">Grid emissions, kg CO₂/MWh <input id="cc-ef" type="number" min="0" max="2000" step="1"></label>
+          <label class="narrow">Electricity price, $/MWh <input id="cc-price" type="number" min="0" max="2000" step="1"></label>
+        </div>
+        <div class="stats" id="cc-stats" aria-live="polite"></div>
+        <p class="note" id="cc-note"></p>
+      </div>
+
+      <div class="tool" id="tool-study" hidden>
+        <h3>4. The whole study</h3>
+        <p>Every controller in every scenario, against the status quo on the same simulated month.</p>
+        <div class="row"><label>Scenario <select id="st-scenario"></select></label></div>
+        <div class="table-scroll" id="st-table" aria-live="polite"></div>
+        <p class="note" id="st-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="results">
+    <h2>Results</h2>
+    {{results_intro_html}}
+    {{table_main}}
+    <figure class="figure">
+      <img src="figures/fig2_controllers.png" alt="Dot plots of the change in emissions and in electricity cost per unit of work for five controllers in four scenarios, against the status quo. The values are in the table above and in Table 3 of the paper." width="1920" height="1056" loading="lazy">
+      <figcaption><b>Figure 2.</b> Mean change against the status quo over each scenario's simulated facilities, per accelerator-hour of useful work, with 95% Monte Carlo intervals (often smaller than the marker).</figcaption>
+    </figure>
+    {{table_verify}}
+    <figure class="figure">
+      <img src="figures/fig3_verify.png" alt="Strip plots of the error of six verification designs, one dot per simulated facility. The regression energy baseline sits far from zero, the one-day switchback is biased towards zero, and the pod split is centred on zero with the narrowest spread. Interval coverage is printed at the right of each row." width="1920" height="896" loading="lazy">
+      <figcaption><b>Figure 3.</b> Estimated minus true change in emissions per unit of work under the proposed controller, in percentage points, for every simulated facility in which the designs were run. Black bar: median. Right: share of 90% intervals that contain the true change.</figcaption>
+    </figure>
+    <figure class="figure">
+      <img src="figures/fig4_carbon_price.png" alt="A curve of emissions change against cost change for the proposed controller at internal carbon prices from 0 to 400 dollars per tonne on the coal-margin grid. Higher carbon prices cut more emissions at a smaller cost saving." width="1360" height="896" loading="lazy">
+      <figcaption><b>Figure 4.</b> The trade-off on the grid where cheap power is dirty: the proposed controller with internal carbon prices from $0 to $400 per tonne of CO₂, {{cp_reps}} simulated facilities.</figcaption>
+    </figure>
+
+    <h2>Recommendations</h2>
+    {{recommendations_html}}
+
+    <div class="cta">
+      <p><strong>Running AI compute, a grid flexibility programme or a fund that backs either?</strong> The controller and the verification toolkit are open source. The short version for operators, grid partners and investors is in the <a href="brief.html">brief</a>. To discuss a pilot on a real cluster, <a href="https://aderovick.github.io/#contact">get in touch</a>.</p>
+    </div>
+
+    <h2>Method in brief</h2>
+    {{method_html}}
+
+    <h2>Reproduce</h2>
+<pre><code>git clone {{repo_url}}
+cd ai-datacenter-energy
+pip install -e ".[test]"
+pytest
+python experiments/run_study.py --workers 8
+python experiments/carbon_price.py --workers 8
+python experiments/summarize.py
+python experiments/export_demo.py
+python experiments/make_figures.py</code></pre>
+
+    <h2>Cite</h2>
+<pre><code>@techreport{adero2026dcflex,
+  author      = {Adero, Victor Odhiambo},
+  title       = {Same work, less carbon: stochastic control of AI
+                 training jobs and accelerator power caps, and how
+                 to verify the savings},
+  institution = {AderoVick working papers},
+  year        = {2026},
+  url         = {{{base_url}}}
+}</code></pre>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    © 2026 <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>. Text CC BY 4.0, code MIT. · <a href="{{repo_url}}">Source</a> · <a href="https://www.linkedin.com/in/victor-odhiambo-b35946183">LinkedIn</a> · <a href="https://www.researchgate.net/profile/Victor-Odhiambo-Adero">ResearchGate</a>
+  </div>
+</footer>
+<script src="assets/demo.js"></script>
+</body>
+</html>

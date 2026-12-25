@@ -1,0 +1,36 @@
+<h2>In one paragraph</h2>
+<p>Most AI training does not need to run the moment it is submitted, and accelerators do most of their work at well below full power. A controller that decides every hour which jobs to run and at what power, using forecasts of the grid's emissions and price and planning for the chance that those forecasts are wrong, cut emissions per unit of work by {{ccabs_smpc}} and the electricity bill by {{kcabs_smpc}} in a simulated 1,000-accelerator facility, with no work lost and no job late. The saving can be measured honestly, from the facility's own operation, by splitting the cluster into two randomised pods for a month.</p>
+
+<h2>What the simulation shows</h2>
+<div class="tiles" aria-label="Key numbers">
+  <div class="tile"><strong>{{cc_smpc}}</strong><span>emissions per accelerator-hour of work, base scenario (gas-margin grid)</span></div>
+  <div class="tile"><strong>{{cc_smpc_coal}}</strong><span>emissions on a coal-margin grid, with electricity cost {{kc_smpc_coal}}</span></div>
+  <div class="tile"><strong>{{vcov_pod_split}}</strong><span>of the pod split's 90% intervals contained the true saving (regression baseline: {{vcov_baseline}})</span></div>
+</div>
+<ul>
+  <li><strong>The same work.</strong> Every controller is given the same jobs in the same month, and every comparison is per unit of work done; the savings come from when and how hard the accelerators run, not from doing less. Work deferred past the end of the month is carried over, not dropped ({{wcabs_smpc}} less training work inside the month under the proposed controller).</li>
+  <li><strong>Deadlines kept.</strong> In a busy cluster, a controller that trusts a single forecast left {{late_mpc_busy}} of jobs late; the proposed controller finished every job on time and saved more ({{cc_smpc_busy}} against {{cc_mpc_busy}}).</li>
+  <li><strong>Within the connection.</strong> Running every job at once pushed the status quo against the facility's grid connection limit, with about {{curt_asap}} accelerator-hours a month throttled to stay under it; the proposed controller plans within the limit (about {{curt_smpc}}).</li>
+  <li><strong>Provable.</strong> The usual regression baseline reported a saving of about {{vest_baseline}} when the truth was {{vtruth}}; the randomised pod split was within {{vrmse_pod_split}} points (root mean squared error).</li>
+</ul>
+
+<h2>For AI compute operators</h2>
+<ol class="recs">
+  <li>Ask for a deadline (or a slack class) with every training job.</li>
+  <li>Feed the scheduler hourly forecasts of marginal emissions and price for your grid node; plan both job timing and power caps against them.</li>
+  <li>Start with deterministic model predictive control if the cluster has spare capacity; move to the stochastic version as it fills up.</li>
+  <li>Before claiming the saving, run a one-month randomised pod split and publish the interval.</li>
+</ol>
+
+<h2>For grid partners and flexibility programmes</h2>
+<p>An AI campus with deferrable training is a large, fast, controllable load. The same controller can respond to a price or carbon signal, or to a request to stay below a cap, without breaking its users' deadlines, and the pod-split design gives a measured, not modelled, estimate of the response.</p>
+
+<h2>For investors and funders</h2>
+<p>The economics of a flexible AI facility rest on two numbers: how much of its electricity bill and emissions can move, and whether that movement can be verified to a standard a buyer of clean-energy attributes, a lender or a regulator would accept. This work provides an open, tested method for both, and the code to run it. The next step is a pilot on a real cluster: the simulation's savings are an indication of what is possible on a grid whose emissions swing as much as the simulated one, not a forecast for any particular site.</p>
+
+<h2>What it does not claim</h2>
+<ul>
+  <li>The facility, the grids and the jobs are simulated. Real savings depend on the local grid's hour-to-hour variation, the share of work that can wait and the hardware's response to power caps.</li>
+  <li>Emissions are counted at the grid's marginal intensity, which measures the effect of moving load; annual inventory reporting often uses average intensities instead.</li>
+  <li>The controller does not move work between regions, buy storage or change hardware; those are complementary.</li>
+</ul>

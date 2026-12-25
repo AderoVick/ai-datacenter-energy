@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cutting the carbon and power cost of AI training without losing work: a brief for operators and investors | Victor Odhiambo Adero</title>
+  <meta name="description" content="A short brief: how AI compute operators can cut emissions and electricity cost per unit of work by timing deferrable training jobs and capping accelerator power with stochastic model predictive control, and how to verify the saving with a randomised pod split. Evidence from a simulation study, with open-source code and a live demo.">
+  <meta name="author" content="Victor Odhiambo Adero">
+  <link rel="canonical" href="https://aderovick.github.io/ai-datacenter-energy/brief.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Same work, less carbon: a brief for AI compute operators and investors">
+  <meta property="og:url" content="https://aderovick.github.io/ai-datacenter-energy/brief.html">
+  <meta property="og:image" content="https://aderovick.github.io/ai-datacenter-energy/figures/fig1_week.png">
+  <link rel="icon" href="https://aderovick.github.io/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<nav class="top" aria-label="Site">
+  <div class="wide">
+    <a href="https://aderovick.github.io/">AderoVick · Victor Odhiambo Adero</a>
+    <div class="links"><a href="./">Overview</a><a href="./#demo">Demo</a><a href="paper.html">Paper</a><a href="paper.pdf">PDF</a><a href="https://github.com/AderoVick/ai-datacenter-energy">Code</a></div>
+  </div>
+</nav>
+<main>
+  <header class="paper wrap">
+    <div class="kicker">Brief for AI compute operators, grid partners and investors</div>
+    <h1>Same work, less carbon: running AI training when and how the grid is cleanest, and proving it</h1>
+    <div class="meta">From the working paper <a href="paper.html"><em>Same work, less carbon</em></a> by <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>, with its open-source controller and verification toolkit.</div>
+  </header>
+
+  <section class="wrap">
+    <h2>In one paragraph</h2>
+<p>Most AI training does not need to run the moment it is submitted, and accelerators do most of their work at well below full power. A controller that decides every hour which jobs to run and at what power, using forecasts of the grid's emissions and price and planning for the chance that those forecasts are wrong, cut emissions per unit of work by 12.1% and the electricity bill by 14.0% in a simulated 1,000-accelerator facility, with no work lost and no job late. The saving can be measured honestly, from the facility's own operation, by splitting the cluster into two randomised pods for a month.</p>
+
+<h2>What the simulation shows</h2>
+<div class="tiles" aria-label="Key numbers">
+  <div class="tile"><strong>−12.1%</strong><span>emissions per accelerator-hour of work, base scenario (gas-margin grid)</span></div>
+  <div class="tile"><strong>−12.1%</strong><span>emissions on a coal-margin grid, with electricity cost −6.3%</span></div>
+  <div class="tile"><strong>99%</strong><span>of the pod split's 90% intervals contained the true saving (regression baseline: 2%)</span></div>
+</div>
+<ul>
+  <li><strong>The same work.</strong> Every controller is given the same jobs in the same month, and every comparison is per unit of work done; the savings come from when and how hard the accelerators run, not from doing less. Work deferred past the end of the month is carried over, not dropped (1.0% less training work inside the month under the proposed controller).</li>
+  <li><strong>Deadlines kept.</strong> In a busy cluster, a controller that trusts a single forecast left 1.37% of jobs late; the proposed controller finished every job on time and saved more (−11.2% against −9.2%).</li>
+  <li><strong>Within the connection.</strong> Running every job at once pushed the status quo against the facility's grid connection limit, with about 905 accelerator-hours a month throttled to stay under it; the proposed controller plans within the limit (about 2).</li>
+  <li><strong>Provable.</strong> The usual regression baseline reported a saving of about −5.7% when the truth was −12.1%; the randomised pod split was within 0.6 points (root mean squared error).</li>
+</ul>
+
+<h2>For AI compute operators</h2>
+<ol class="recs">
+  <li>Ask for a deadline (or a slack class) with every training job.</li>
+  <li>Feed the scheduler hourly forecasts of marginal emissions and price for your grid node; plan both job timing and power caps against them.</li>
+  <li>Start with deterministic model predictive control if the cluster has spare capacity; move to the stochastic version as it fills up.</li>
+  <li>Before claiming the saving, run a one-month randomised pod split and publish the interval.</li>
+</ol>
+
+<h2>For grid partners and flexibility programmes</h2>
+<p>An AI campus with deferrable training is a large, fast, controllable load. The same controller can respond to a price or carbon signal, or to a request to stay below a cap, without breaking its users' deadlines, and the pod-split design gives a measured, not modelled, estimate of the response.</p>
+
+<h2>For investors and funders</h2>
+<p>The economics of a flexible AI facility rest on two numbers: how much of its electricity bill and emissions can move, and whether that movement can be verified to a standard a buyer of clean-energy attributes, a lender or a regulator would accept. This work provides an open, tested method for both, and the code to run it. The next step is a pilot on a real cluster: the simulation's savings are an indication of what is possible on a grid whose emissions swing as much as the simulated one, not a forecast for any particular site.</p>
+
+<h2>What it does not claim</h2>
+<ul>
+  <li>The facility, the grids and the jobs are simulated. Real savings depend on the local grid's hour-to-hour variation, the share of work that can wait and the hardware's response to power caps.</li>
+  <li>Emissions are counted at the grid's marginal intensity, which measures the effect of moving load; annual inventory reporting often uses average intensities instead.</li>
+  <li>The controller does not move work between regions, buy storage or change hardware; those are complementary.</li>
+</ul>
+
+
+    <div class="cta">
+      <p><strong>Talk about piloting this on a real cluster.</strong> Contact details are on <a href="https://aderovick.github.io/#contact">aderovick.github.io</a>; background on the <a href="https://aderovick.github.io/portfolio/">portfolio</a>.</p>
+      <p class="sans" style="color:var(--ink-2);font-size:.86rem;margin-top:.6rem">Every number on this page comes from the simulation study in the paper: a simulated 1,000-accelerator facility on two simulated grids, where the true saving is known because each month can be run twice. What a real facility saves depends on its grid, its jobs and its hardware, and has to be measured there; the pod-split design in the paper is how, and the toolkit runs it.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">© 2026 <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>. Text CC BY 4.0, code MIT. · <a href="https://github.com/AderoVick/ai-datacenter-energy">Source</a></div>
+</footer>
+</body>
+</html>

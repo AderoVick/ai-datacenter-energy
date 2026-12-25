@@ -1,0 +1,16 @@
+{
+  "reps": {
+    "base": 100,
+    "coal": 100,
+    "busy": 100,
+    "tight": 100
+  },
+  "verified": {
+    "base": 100,
+    "busy": 100
+  },
+  "simulations": 2400,
+  "minutes": 168,
+  "workers": 11,
+  "seconds_per_replicate": 276.727
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cutting the carbon and power cost of AI training without losing work: a brief for operators and investors | Victor Odhiambo Adero</title>
+  <meta name="description" content="A short brief: how AI compute operators can cut emissions and electricity cost per unit of work by timing deferrable training jobs and capping accelerator power with stochastic model predictive control, and how to verify the saving with a randomised pod split. Evidence from a simulation study, with open-source code and a live demo.">
+  <meta name="author" content="Victor Odhiambo Adero">
+  <link rel="canonical" href="{{base_url}}brief.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Same work, less carbon: a brief for AI compute operators and investors">
+  <meta property="og:url" content="{{base_url}}brief.html">
+  <meta property="og:image" content="{{base_url}}figures/fig1_week.png">
+  <link rel="icon" href="https://aderovick.github.io/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<nav class="top" aria-label="Site">
+  <div class="wide">
+    <a href="https://aderovick.github.io/">AderoVick · Victor Odhiambo Adero</a>
+    <div class="links"><a href="./">Overview</a><a href="./#demo">Demo</a><a href="paper.html">Paper</a><a href="paper.pdf">PDF</a><a href="{{repo_url}}">Code</a></div>
+  </div>
+</nav>
+<main>
+  <header class="paper wrap">
+    <div class="kicker">Brief for AI compute operators, grid partners and investors</div>
+    <h1>Same work, less carbon: running AI training when and how the grid is cleanest, and proving it</h1>
+    <div class="meta">From the working paper <a href="paper.html"><em>Same work, less carbon</em></a> by <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>, with its open-source controller and verification toolkit.</div>
+  </header>
+
+  <section class="wrap">
+    {{brief_html}}
+
+    <div class="cta">
+      <p><strong>Talk about piloting this on a real cluster.</strong> Contact details are on <a href="https://aderovick.github.io/#contact">aderovick.github.io</a>; background on the <a href="https://aderovick.github.io/portfolio/">portfolio</a>.</p>
+      <p class="sans" style="color:var(--ink-2);font-size:.86rem;margin-top:.6rem">Every number on this page comes from the simulation study in the paper: a simulated 1,000-accelerator facility on two simulated grids, where the true saving is known because each month can be run twice. What a real facility saves depends on its grid, its jobs and its hardware, and has to be measured there; the pod-split design in the paper is how, and the toolkit runs it.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">© 2026 <a href="https://aderovick.github.io/portfolio/">Victor Odhiambo Adero</a>. Text CC BY 4.0, code MIT. · <a href="{{repo_url}}">Source</a></div>
+</footer>
+</body>
+</html>
