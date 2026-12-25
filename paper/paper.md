@@ -7,7 +7,7 @@ date: "December 2026"
 
 # Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings
 
-**Victor Odhiambo Adero** · independent statistician, Nanyuki, Kenya · working paper, December 2026
+**Victor Odhiambo Adero** · independent statistician · working paper, December 2026
 
 Website, live demo and code: <https://aderovick.github.io/ai-datacenter-energy/> · <https://github.com/AderoVick/ai-datacenter-energy>
 

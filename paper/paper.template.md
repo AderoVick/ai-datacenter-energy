@@ -6,7 +6,7 @@ date: "{{date_text}}"
 
 # Same work, less carbon: stochastic control of AI training jobs and accelerator power caps, and how to verify the savings
 
-**Victor Odhiambo Adero** · independent statistician, Nanyuki, Kenya · working paper, {{date_text}}
+**Victor Odhiambo Adero** · independent statistician · working paper, {{date_text}}
 
 Website, live demo and code: <{{base_url}}> · <{{repo_url}}>
 
